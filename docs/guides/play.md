@@ -147,9 +147,8 @@ Type it again to confirm, or press Enter to stop:
   window can be shown, the Keychain asks for its password before you type
   the value; cpb says it is asking, and anything you type meanwhile is not
   shown and is discarded, so type the value only when you are asked.
-- On a Linux desktop, checking whether a locked keyring holds a name may
-  bring up the keyring's unlock prompt; over SSH and on servers it does
-  not.
+- Checking whether a name is stored never brings up an unlock prompt, on
+  macOS or on Linux, whoever runs the check.
 - cpb never replaces a stored secret: to change one, store it under a new name
   and point the recipe at that.
 - If the recipe is someone else's and its name is fixed, or you stored the

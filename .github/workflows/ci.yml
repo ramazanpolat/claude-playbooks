@@ -45,6 +45,12 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # The Secret Service tests run against a private session bus of their
+      # own, which needs dbus-daemon (no keyring daemon, no desktop).
+      - name: dbus-daemon for the Secret Service tests (Linux)
+        if: runner.os == 'Linux'
+        run: command -v dbus-daemon || { sudo apt-get update -q && sudo apt-get install -y -q dbus-daemon || sudo apt-get install -y -q dbus; }
+
       - name: Test
         run: go test ./...
 
@@ -56,6 +62,14 @@ jobs:
           go test -count=1 -v -run '^TestKeychainRealStoreKeepsTheCapWhole$' ./cmd/ | tee "$RUNNER_TEMP/keychain-test.log"
           grep -q -- '--- PASS: TestKeychainRealStoreKeepsTheCapWhole' "$RUNNER_TEMP/keychain-test.log" \
             || { echo "TestKeychainRealStoreKeepsTheCapWhole did not run and pass here"; exit 1; }
+
+      # The bus tests skip where dbus-daemon is missing; here they must run.
+      - name: Secret Service bus tests ran (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          CPB_TEST_DBUS=required go test -count=1 -v -run '^(TestSecretSearchOverTheBus|TestSecretSearchWithoutABus)$' ./cmd/ | tee "$RUNNER_TEMP/dbus-test.log"
+          grep -q -- '--- PASS: TestSecretSearchOverTheBus' "$RUNNER_TEMP/dbus-test.log" \
+            || { echo "TestSecretSearchOverTheBus did not run and pass here"; exit 1; }
 
       - name: Shell syntax
         run: |

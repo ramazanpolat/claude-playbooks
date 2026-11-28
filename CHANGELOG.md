@@ -20,6 +20,19 @@
 
 ### Fixed
 
+- **On Linux, checking a `cpb:` secret never brings up the keyring's
+  unlock prompt** (#285). Whether a name is stored is now asked of the
+  Secret Service over the session bus (`SearchItems`), which tells a
+  stored item, a locked one and a missing one apart without unlocking
+  anything or reading a value. `secret-tool lookup` unlocked a locked item
+  through the desktop's prompter, so a check run by a script, under
+  `--dry-run` or `--json`, or from an unwatched session could bring up a
+  dialog; and the check of a locked item used `secret-tool search`, which
+  prints the values of unlocked matches. `secret-tool` now runs only to
+  read and to store a value. "No keyring" is still two answers: no session
+  bus, or no Secret Service on it; anything else is a store that cannot
+  answer (exit 5), as before.
+
 - **The context window for a model id Claude Code does not know**, in the
   guide `docs/guides/openai-compatible-provider.md` (docs only, no change to
   cpb): Claude Code assumes the window its warning names (1M tokens in Claude

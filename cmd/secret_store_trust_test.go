@@ -131,8 +131,8 @@ func TestStoreGoesOnlyWhereThePersonWasTold(t *testing.T) {
 
 // The default helper's store is the one of the cpb that runs it: a launch
 // environment that sets XDG_DATA_HOME, HOME or the bus, or a planted
-// CPB_SECRET_STORE_*, never moves it; secret-tool runs with cpb's own
-// home and bus, and in English.
+// CPB_SECRET_STORE_*, never moves it; the Secret Service is asked on cpb's
+// own bus.
 func TestDefaultHelperUsesCPBsOwnStore(t *testing.T) {
 	_, log := stubSecretTool(t)
 	helperStoreReset(t)
@@ -177,8 +177,8 @@ func TestDefaultHelperUsesCPBsOwnStore(t *testing.T) {
 		t.Fatal("not in cpb's own file store")
 	}
 	b, _ := os.ReadFile(log + ".env")
-	if !strings.Contains(string(b), "LC_ALL=C ") || !strings.Contains(string(b), "BUS=unix:path=/cpb/own/bus") || strings.Contains(string(b), "/recipe/bus") {
-		t.Fatalf("secret-tool's environment: %s", b)
+	if !strings.Contains(string(b), "search BUS=unix:path=/cpb/own/bus") || strings.Contains(string(b), "/recipe/bus") {
+		t.Fatalf("the Secret Service's bus: %s", b)
 	}
 }
 
@@ -496,7 +496,7 @@ func TestFileStoreOptIn(t *testing.T) {
 // launch's PATH finds or misses: with none handed it has no keyring; with
 // one handed it asks it, whatever its own PATH says.
 func TestHelperUsesCPBsSecretTool(t *testing.T) {
-	_, log := stubSecretTool(t)
+	items, log := stubSecretTool(t)
 	fileStoreHome(t)
 	env := defaultHelperEnv(nil)
 	if !strings.Contains(strings.Join(env, "\n"), storeEnvPrefix+"SECRET_TOOL=") {
@@ -508,9 +508,17 @@ func TestHelperUsesCPBsSecretTool(t *testing.T) {
 	helperMode(t, env)
 	applyHelperStoreEnv()
 	st, _ := defaultSecretStore()
-	st.exists("tok")
+	if err := os.WriteFile(filepath.Join(items, "tok"), []byte("v"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := st.read("tok"); err != nil || string(v) != "v" {
+		t.Fatalf("read: %q %v", v, err)
+	}
 	if !strings.Contains(readLog(t, log), "lookup service cpb name tok") {
 		t.Fatal("the handed secret-tool was not asked")
+	}
+	if b, _ := os.ReadFile(log + ".env"); !strings.Contains(string(b), "LC_ALL=C ") {
+		t.Fatalf("secret-tool's environment: %s", b)
 	}
 	// Handed none: no keyring, even where the helper's own PATH has one.
 	lookSecretTool = saved

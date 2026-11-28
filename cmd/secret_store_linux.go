@@ -14,8 +14,9 @@ import (
 	"time"
 )
 
-// The Linux store: the Secret Service (GNOME Keyring, KWallet and others)
-// through libsecret's secret-tool, attributes service=cpb and name=<name>,
+// The Linux store: the Secret Service (GNOME Keyring, KWallet and others),
+// asked over D-Bus whether it holds a name and through libsecret's
+// secret-tool for a value, attributes service=cpb and name=<name>,
 // when one can be reached; otherwise the file store (secret_store_file.go),
 // on a server or in a container with no keyring daemon, or with no
 // secret-tool at all. Any process of the same user can ask the Secret
@@ -92,24 +93,22 @@ const (
 // fileAnswers reports whether the file store answers for a name in state k.
 func fileAnswers(k keyringState) bool { return k == keyringUnreachable || k == keyringBypassed }
 
-// keyring asks the Secret Service about name. With deep, a missing answer
-// is checked with search, which tells a locked item from a missing one but
-// prints the values of unlocked matches: only the helper's own process
-// asks deep. Without it (target and where, which cpb's own process calls)
-// only lookup runs, its output going to the null device, so no value
-// passes through that process; a locked item then reads as absent.
+// keyring asks the Secret Service about name, over D-Bus (secretSearch):
+// whether it holds the item, unlocked or locked, with no secret read and no
+// prompt, in cpb's own process and the helper's alike. With no secret-tool
+// installed the keyring is not used at all (it reads and stores values).
 //
-// Only no secret-tool at all, or a definite "no Secret Service"
-// (noSecretService: lookup's own two messages for it) is
-// keyringUnreachable with no error, and lets the file store answer. Any
-// other failure (a tool that did not answer in time, one that crashed,
-// exited otherwise or said anything else) is an error: the store cannot
+// Only no secret-tool, or a definite "no Secret Service" (no session bus,
+// or none on it: noSecretServiceMessages) is keyringUnreachable with no
+// error, and lets the file store answer. Any other failure (a bus that does
+// not answer in time, or fails otherwise) is an error: the store cannot
 // answer, and the value goes nowhere, neither to the keyring nor the file.
-func (s linuxStore) keyring(name string, deep bool) (keyringState, error) {
+// A name both unlocked and locked (two items) reads as found.
+func (s linuxStore) keyring(name string) (keyringState, error) {
 	if s.ss == nil {
 		return keyringUnreachable, nil
 	}
-	found, noService, err := s.ss.lookup(name)
+	a, err := secretSearch(name)
 	var ue *unavailableError
 	switch {
 	case err != nil && errors.As(err, &ue) && ue.keyringFailed && fileStoreOptIn():
@@ -118,18 +117,11 @@ func (s linuxStore) keyring(name string, deep bool) (keyringState, error) {
 		return keyringBypassed, nil
 	case err != nil:
 		return keyringUnreachable, err
-	case noService != "":
+	case a.noService != "":
 		return keyringUnreachable, nil
-	case found:
+	case a.unlocked:
 		return keyringFound, nil
-	case !deep:
-		return keyringAbsent, nil
-	}
-	locked, err := s.ss.lockedItem(name)
-	switch {
-	case err != nil:
-		return keyringUnreachable, err
-	case locked:
+	case a.locked:
 		return keyringLocked, nil
 	}
 	return keyringAbsent, nil
@@ -140,7 +132,7 @@ func (s linuxStore) keyring(name string, deep bool) (keyringState, error) {
 // the keyring when it can answer, else the file store and the file's path.
 // A keyring that cannot answer is an error, never "the file".
 func (s linuxStore) target(name string) (storeTarget, error) {
-	k, err := s.keyring(name, false)
+	k, err := s.keyring(name)
 	if err != nil {
 		return storeTarget{}, err
 	}
@@ -200,7 +192,7 @@ func (s linuxStore) sweepTemps(name string) { s.file.sweepTemps(name) }
 // trusted (a read-only home, an open mode). A keyring that answers asks for
 // its own password when the value is stored, where it can.
 func (s linuxStore) readyToStore(name string) error {
-	k, err := s.keyring(name, true)
+	k, err := s.keyring(name)
 	switch {
 	case err != nil:
 		return err
@@ -219,7 +211,7 @@ func (s linuxStore) readyToStore(name string) error {
 // it in the file. Another error means the file store could not be trusted
 // (its mode, owner or a link) while the keyring did not hold the name.
 func (s linuxStore) exists(name string) (bool, error) {
-	k, err := s.keyring(name, true)
+	k, err := s.keyring(name)
 	if err != nil {
 		return false, err
 	}
@@ -255,7 +247,7 @@ func quietFileReads() (restore func()) {
 // cannot answer, and the read stops there; it never falls back to a file
 // copy of the same name, which the keyring's value outranks.
 func (s linuxStore) read(name string) ([]byte, error) {
-	k, err := s.keyring(name, true)
+	k, err := s.keyring(name)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +277,7 @@ func (s linuxStore) read(name string) ([]byte, error) {
 // was told (the store step's prompt): a write that would go elsewhere now
 // (the keyring gone, or back) stores nothing and cannot answer.
 func (s linuxStore) write(name string, value []byte, want string) error {
-	k, err := s.keyring(name, true)
+	k, err := s.keyring(name)
 	if err != nil {
 		return err
 	}
@@ -333,122 +325,24 @@ func (s secretServiceStore) run(name string, stdin io.Reader, stdout, stderr io.
 	return err
 }
 
-// exists asks lookup, whose exit status is 1 both when the item is not
-// there and when no Secret Service can be reached (a server or a container
-// with secret-tool but no keyring daemon, or no session bus). Only stderr
-// tells them apart: lookup prints nothing there for a missing item, and its
-// error otherwise (libsecret 0.21: "The name org.freedesktop.secrets was
-// not provided by any .service files", "Cannot autolaunch D-Bus without
-// X11 $DISPLAY"). A store that cannot be reached is an error (the helper
-// then exits unavailableExit), never "not stored".
-//
-// A locked collection answers lookup the same way as a missing item, also
-// when its unlock prompt was dismissed; secret-tool store would then
-// replace the item once the collection is unlocked. So a missing answer is
-// checked with search, which lists a locked item's path without unlocking
-// it, and a locked item is a store that cannot answer, never "not stored".
+// exists asks the Secret Service (secretSearch), which tells a locked item
+// from a missing one without unlocking it or reading a value. A Secret
+// Service that cannot be reached is an error here (the helper then exits
+// unavailableExit), never "not stored"; a locked item is one too, so
+// secret-tool store never replaces it once the keyring is unlocked.
 func (s secretServiceStore) exists(name string) (bool, error) {
-	found, noService, err := s.lookup(name)
-	if err != nil || found {
-		return found, err
-	}
-	if noService != "" {
-		return false, unavailable("no Secret Service can be reached on this machine (secret-tool: %s), so cpb:%s cannot be checked or stored here; run a keyring such as GNOME Keyring or KWallet in this session, or configure a helper of your own (ALTER DEFAULTS SET secret_helper = '<command>')", noService, name)
-	}
-	locked, err := s.lockedItem(name)
-	if err != nil {
+	a, err := secretSearch(name)
+	switch {
+	case err != nil:
 		return false, err
-	}
-	if locked {
+	case a.noService != "":
+		return false, unavailable("no Secret Service can be reached on this machine (%s), so cpb:%s cannot be checked or stored here; run a keyring such as GNOME Keyring or KWallet in this session, or configure a helper of your own (ALTER DEFAULTS SET secret_helper = '<command>')", a.noService, name)
+	case a.unlocked:
+		return true, nil
+	case a.locked:
 		return false, fmt.Errorf("cpb:%s is in your Secret Service keyring, which is locked: unlock the keyring (log in to your desktop session, or unlock it in your keyring's tool), then run this again", name)
 	}
 	return false, nil
-}
-
-// noSecretServiceMessages are what lookup prints, with exit 1, when no
-// Secret Service can be reached (libsecret 0.21.4, LC_ALL=C, measured): a
-// session bus with no keyring daemon on it, and no session bus at all.
-// Only these mean "no keyring", and let the file store answer.
-var noSecretServiceMessages = []string{
-	"The name org.freedesktop.secrets was not provided by any .service files",
-	"Cannot autolaunch D-Bus without X11 $DISPLAY",
-}
-
-// lookup is exists without the locked check: found; missing (or locked:
-// exit 1, nothing on stderr); noService, a definite "no Secret Service"
-// (exit 1 with one of noSecretServiceMessages, which it holds); or, for
-// anything else (a
-// tool that did not start, crashed, timed out, exited otherwise or said
-// anything else), an error that cannot answer. lookup prints the value on
-// stdout: it goes to the null device (a nil Stdout), never through this
-// process. Its stderr holds only its own errors, never a value.
-func (s secretServiceStore) lookup(name string) (found bool, noService string, err error) {
-	var errb bytes.Buffer
-	err = s.run(name, nil, nil, &errb, "lookup", "service", "cpb", "name", name)
-	if err == nil {
-		return true, "", nil
-	}
-	var ue *unavailableError
-	if errors.As(err, &ue) {
-		return false, "", err
-	}
-	why := toolError(errb.Bytes())
-	var ee *exec.ExitError
-	if errors.As(err, &ee) && ee.ExitCode() == 1 {
-		if why == "" {
-			return false, "", nil
-		}
-		for _, m := range noSecretServiceMessages {
-			if strings.Contains(why, m) {
-				return false, m, nil
-			}
-		}
-	}
-	if why == "" {
-		why = err.Error()
-	}
-	return false, "", &unavailableError{keyringFailed: true, msg: fmt.Sprintf("secret-tool could not answer about cpb:%s (%s); nothing was read or stored, in the keyring or in a file. Check your keyring, then run this again; or, on a machine whose keyring cannot be used, set %s=1 in your own shell and run cpb from there (a launched session does not pass it on, and a playbook cannot set it), and cpb keeps cpb:<name> values in the file store instead (plaintext, readable by you and root); or configure a helper of your own (ALTER DEFAULTS SET secret_helper = '<command>')", name, why, fileStoreOptInEnv)}
-}
-
-// lockedItem reports whether search lists an item for name: it lists a
-// locked item's path and attributes without unlocking it, and for an
-// unlocked one also its value. It is run without --unlock (which would
-// prompt) and without --all. The output stays in this process (the
-// helper), is scanned in place for an item line, with no copy made, and
-// is cleared.
-func (s secretServiceStore) lockedItem(name string) (bool, error) {
-	// One array, grown up front, so no earlier copy of the output is left
-	// behind uncleared as it grows.
-	var out bytes.Buffer
-	out.Grow(64 << 10)
-	err := s.run(name, nil, &out, io.Discard, "search", "service", "cpb", "name", name)
-	defer func() { b := out.Bytes(); clear(b[:cap(b)]) }()
-	if err != nil {
-		var ue *unavailableError
-		if errors.As(err, &ue) {
-			return false, err
-		}
-		return false, fmt.Errorf("secret-tool could not search the keyring for cpb %s (%v); nothing was stored", name, err)
-	}
-	for _, line := range bytes.Split(out.Bytes(), []byte("\n")) {
-		if bytes.HasPrefix(line, []byte("[/")) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// toolError is the first line of a tool's stderr, without its "<tool>: "
-// prefix and at most 200 bytes, or "" when it printed nothing.
-func toolError(stderr []byte) string {
-	line, _, _ := bytes.Cut(bytes.TrimSpace(stderr), []byte("\n"))
-	if _, rest, ok := bytes.Cut(line, []byte(": ")); ok && bytes.HasPrefix(line, []byte("secret-tool")) {
-		line = rest
-	}
-	if len(line) > 200 {
-		line = line[:200]
-	}
-	return string(bytes.TrimSpace(line))
 }
 
 func (s secretServiceStore) read(name string) ([]byte, error) {

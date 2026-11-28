@@ -276,7 +276,7 @@ func TestLinuxStoreTwoStores(t *testing.T) {
 	t.Cleanup(func() { secretLockDir = savedLocks })
 
 	// No keyring: the value goes to the file.
-	t.Setenv("STUB_NO_SERVICE", "The name org.freedesktop.secrets was not provided by any .service files")
+	t.Setenv("STUB_NO_SERVICE", noServiceOnTheBus)
 	if err := runSecretHelper([]string{"--store", "cpb:early"}, strings.NewReader("from-the-file")); err != nil {
 		t.Fatalf("--store with no keyring: %v", err)
 	}
