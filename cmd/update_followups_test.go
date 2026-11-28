@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -261,4 +262,133 @@ func TestUpdateInterruptedWhileStaging(t *testing.T) {
 	if left != 0 {
 		t.Fatalf("staging folders still held: %d", left)
 	}
+}
+
+// An interrupt stops a clone writing into the staging folder before it
+// removes the folder: nothing the clone would write later appears.
+func TestSignalStopsTheCloneBeforeRemoving(t *testing.T) {
+	bin, marks := t.TempDir(), t.TempDir()
+	started, late := filepath.Join(marks, "started"), filepath.Join(marks, "late")
+	script := "#!/bin/sh\nfor a; do dest=$a; done\nmkdir -p \"$dest\"\n: > " + shellQuoteTest(started) +
+		"\nsleep 2\nmkdir -p \"$dest/late\"\n: > " + shellQuoteTest(late) + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	codes := make(chan int, 1)
+	signalExit = func(code int) { codes <- code }
+	t.Cleanup(func() { signalExit = os.Exit })
+	stop := removeStagingOnSignal()
+	defer stop()
+	staged := make(chan error, 1)
+	go func() {
+		_, cleanup, err := stageSource(io.Discard, "https://example.com/pb.git", true, "", "")
+		if err == nil {
+			cleanup()
+		}
+		staged <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the clone did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stagingDirs.Lock()
+	var dirs []string
+	for d := range stagingDirs.m {
+		dirs = append(dirs, d)
+	}
+	stagingDirs.Unlock()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-codes:
+		if code != 143 {
+			t.Fatalf("exit %d", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no exit on SIGTERM while cloning")
+	}
+	if err := <-staged; err == nil {
+		t.Fatal("the clone went on")
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if _, err := os.Stat(late); err == nil {
+		t.Fatal("the clone wrote after the interrupt")
+	}
+	for _, d := range dirs {
+		if _, err := os.Lstat(d); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the staging folder is back: %s %v", d, err)
+		}
+	}
+}
+
+// An interrupt holds back a local copy into the staging folder: once the
+// folder is removed, the copy writes nothing more there.
+func TestSignalHoldsTheCopyBeforeRemoving(t *testing.T) {
+	src := t.TempDir()
+	for i := 0; i < 40; i++ {
+		for j := 0; j < 100; j++ {
+			writeRel(t, src, filepath.Join("d"+strconv.Itoa(i), "f"+strconv.Itoa(j)), "x")
+		}
+	}
+	type seen struct {
+		code   int
+		exists bool
+	}
+	got := make(chan seen, 1)
+	var dirs []string
+	signalExit = func(code int) {
+		// Still inside the handler, which holds the copy back: give the
+		// copy time to write, were it not held.
+		time.Sleep(300 * time.Millisecond)
+		exists := false
+		for _, d := range dirs {
+			if _, err := os.Lstat(d); err == nil {
+				exists = true
+			}
+		}
+		got <- seen{code, exists}
+	}
+	t.Cleanup(func() { signalExit = os.Exit })
+	stop := removeStagingOnSignal()
+	defer stop()
+	staged := make(chan struct{})
+	go func() {
+		defer close(staged)
+		if _, cleanup, err := stageSource(io.Discard, src, false, "", ""); err == nil {
+			cleanup()
+		}
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for len(dirs) == 0 {
+		stagingDirs.Lock()
+		for d := range stagingDirs.m {
+			if ents, err := os.ReadDir(d); err == nil && len(ents) >= 3 {
+				dirs = append(dirs, d)
+			}
+		}
+		stagingDirs.Unlock()
+		if time.Now().After(deadline) {
+			t.Skip("the copy ended before it could be interrupted")
+		}
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case s := <-got:
+		if s.code != 130 || s.exists {
+			t.Fatalf("exit %d, the staging folder written again: %v", s.code, s.exists)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no exit on SIGINT while copying")
+	}
+	<-staged
 }

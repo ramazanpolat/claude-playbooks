@@ -347,7 +347,7 @@ func stageSource(w io.Writer, source string, isGit bool, ref, subdir string) (st
 		} else {
 			gitCmd.Stdout, gitCmd.Stderr = w, w
 		}
-		err = gitCmd.Run()
+		err = runStagingChild(gitCmd)
 		if held.Len() > 0 {
 			io.WriteString(w, redactURLCredentials(held.String()))
 		}
@@ -653,6 +653,8 @@ func copyDir(src, dst string) error {
 // stay private); only a root this copy creates takes the source's mode.
 func copyDirWithinRoot(src, dst, root string, visited map[string]bool, keepRootMode bool) error {
 	return walkCopy(src, root, visited, ".", func(e copyEntry) error {
+		stagingWrite.RLock()
+		defer stagingWrite.RUnlock()
 		target := filepath.Join(dst, e.rel)
 		switch e.kind {
 		case copyDirKind:
