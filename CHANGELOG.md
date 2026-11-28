@@ -4,6 +4,15 @@
 
 ### Added
 
+- **An organization's playbook, kept on its own accounts** (docs and a
+  test; no change to cpb). `docs/guides/accounts.md` shows the install
+  recipe: `login = 'isolated'` and `USE ACCOUNT machine` (the playbook's
+  own login), or the organization's accounts by name. `--account`, a
+  `DEFAULTS` account, failover, a stated route, `cpb update` and a played
+  recipe then keep it on them, and `SHOW CREATE` writes the list. A new
+  test checks that failover passes over an account the playbook does not
+  list, and does not move when none of its own is left.
+
 - **One command for a translated provider, and the instruction files that go
   along** (docs and an example script, no change to cpb). Example
   `30-translated-gateway` gains `translator/session.sh`: it starts the
