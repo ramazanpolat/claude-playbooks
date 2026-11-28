@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/mattn/go-runewidth"
 	"golang.org/x/term"
 )
 
@@ -148,19 +149,9 @@ func pad(s string, w int) string {
 // the content the flexible column was meant to absorb. Combining marks take
 // none, since they render into the preceding cell.
 //
-// KNOWN LIMITATION: this is a hand-maintained PARTIAL approximation of Unicode
-// TR11, not the full East_Asian_Width table. It covers CJK, Hangul, Kana,
-// fullwidth forms, the emoji planes and the common double-width symbols, which
-// is what realistically appears in a description or a playbook name. It is NOT
-// complete: some unconditional W/F characters are counted as one cell -- e.g.
-// U+2329/U+232A and supplementary Kana such as U+1B000 -- so a description made
-// of those can overflow the flexible column. Only terminal-attached output is
-// affected; piped output is never truncated, so nothing is lost.
-//
-// Four review rounds each found the next missing range, which is the evidence
-// that patching ranges by hand does not converge. The fix is to derive widths
-// from real Unicode data rather than extend this list again: see
-// docs/known-issues/table-width-partial-unicode.md.
+// A rune's own width comes from the Unicode East_Asian_Width data
+// (isWide); what a rune does to the one before it (a variation selector, a
+// combining mark) is forEachCell's.
 func displayWidth(s string) int {
 	n := 0
 	forEachCell(s, func(_ rune, add int) { n += add })
@@ -207,55 +198,17 @@ func forEachCell(s string, f func(r rune, add int)) {
 	}
 }
 
+// isWide reports whether r takes two cells: Wide or Fullwidth in the
+// Unicode East_Asian_Width data, emoji presentation included. An Ambiguous
+// rune is one cell whatever the locale, so a table measures the same on
+// every machine. The data comes from go-runewidth, which tracks Unicode: a
+// hand-kept list of ranges never converged.
 func isWide(r rune) bool {
-	switch {
-	case r >= 0x1100 && r <= 0x115F, // Hangul Jamo
-		// Double-width symbols below the CJK blocks. These render two cells
-		// wide in a terminal despite sitting among narrow neighbours, so the
-		// range cannot simply jump from Hangul Jamo to U+2E80: a description
-		// holding a watch, a star or a check mark would be mismeasured.
-		r == 0x231A || r == 0x231B, // watch, hourglass
-		r >= 0x23E9 && r <= 0x23EC,
-		r == 0x23F0 || r == 0x23F3,
-		r >= 0x25FD && r <= 0x25FE,
-		r >= 0x2614 && r <= 0x2615,
-		r >= 0x2648 && r <= 0x2653,
-		r == 0x267F || r == 0x2693 || r == 0x26A1,
-		r >= 0x26AA && r <= 0x26AB,
-		r >= 0x26BD && r <= 0x26BE,
-		r >= 0x26C4 && r <= 0x26C5,
-		r == 0x26CE || r == 0x26D4 || r == 0x26EA,
-		r >= 0x26F2 && r <= 0x26F3,
-		r == 0x26F5 || r == 0x26FA || r == 0x26FD,
-		r == 0x2705,
-		r >= 0x270A && r <= 0x270B,
-		r == 0x2728 || r == 0x274C || r == 0x274E,
-		r >= 0x2753 && r <= 0x2755,
-		r == 0x2757,
-		r >= 0x2795 && r <= 0x2797,
-		r == 0x27B0 || r == 0x27BF,
-		r >= 0x2B1B && r <= 0x2B1C,
-		r == 0x2B50 || r == 0x2B55,
-		r == 0x1F004 || r == 0x1F0CF,
-		r == 0x1F18E,
-		r >= 0x1F191 && r <= 0x1F19A,
-		r >= 0x2E80 && r <= 0x303E, // CJK radicals, Kangxi
-		r >= 0x3041 && r <= 0x33FF, // Kana, CJK compatibility
-		r >= 0x3400 && r <= 0x4DBF, // CJK ext A
-		r >= 0x4E00 && r <= 0x9FFF, // CJK unified
-		r >= 0xA000 && r <= 0xA4CF, // Yi
-		r >= 0xAC00 && r <= 0xD7A3, // Hangul syllables
-		r >= 0xF900 && r <= 0xFAFF, // CJK compatibility ideographs
-		r >= 0xFE10 && r <= 0xFE19, // vertical forms
-		r >= 0xFE30 && r <= 0xFE6F, // CJK compatibility forms
-		r >= 0xFF00 && r <= 0xFF60, // fullwidth forms
-		r >= 0xFFE0 && r <= 0xFFE6,
-		r >= 0x1F300 && r <= 0x1FAFF, // emoji and pictographs
-		r >= 0x20000 && r <= 0x3FFFD: // CJK ext B and beyond
-		return true
-	}
-	return false
+	return cellWidths.RuneWidth(r) == 2
 }
+
+// cellWidths reads widths the same everywhere: never from the locale.
+var cellWidths = &runewidth.Condition{EastAsianWidth: false, StrictEmojiNeutral: true}
 
 // clip shortens s to w terminal cells, marking the loss with an ellipsis (one
 // cell). A wide rune or an emoji-presentation sequence is dropped whole rather

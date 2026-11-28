@@ -152,15 +152,33 @@ func TestDisplayWidthCoversWideSymbolsBelowCJK(t *testing.T) {
 		{"❗", "exclamation"},
 		{"⚡", "high voltage"},
 		{"\U0001F004", "mahjong"},
+		{"\u2329", "left-pointing angle bracket"},
+		{"\u232A", "right-pointing angle bracket"},
+		{"\U0001B000", "katakana letter archaic e"},
+		{"\U00016FE0", "tangut iteration mark"},
 	} {
 		if got := displayWidth(c.in); got != 2 {
 			t.Errorf("displayWidth(%s %q) = %d, want 2", c.name, c.in, got)
 		}
 	}
 	// Narrow neighbours in the same neighbourhood must stay one cell.
-	for _, in := range []string{"✓", "✗", "←", "·"} {
+	for _, in := range []string{"✓", "✗", "←", "·", "\u00e9", "\u2014", "\u2026", "\U0001F1E6"} {
 		if got := displayWidth(in); got != 1 {
 			t.Errorf("displayWidth(%q) = %d, want 1 (must not over-claim)", in, got)
+		}
+	}
+}
+
+// An Ambiguous rune is one cell whatever the locale says: a table measures
+// the same on every machine.
+func TestDisplayWidthIgnoresTheLocale(t *testing.T) {
+	for _, k := range []string{"LC_ALL", "LC_CTYPE", "LANG", "RUNEWIDTH_EASTASIAN"} {
+		t.Setenv(k, "ja_JP.UTF-8")
+	}
+	t.Setenv("RUNEWIDTH_EASTASIAN", "1")
+	for _, in := range []string{"\u00b7", "\u2026", "\u00a7", "\u2460"} {
+		if got := displayWidth(in); got != 1 {
+			t.Errorf("displayWidth(%q) = %d under a CJK locale, want 1", in, got)
 		}
 	}
 }
