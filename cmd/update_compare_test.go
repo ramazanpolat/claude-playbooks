@@ -223,9 +223,23 @@ func TestSameTreeFIFOs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c := newUpdateCompare(b, nil, nil, false)
-	if same, err := c.sameTree(filepath.Join(a, "p"), filepath.Join(b, "p"), "p"); same || err != nil {
-		t.Fatalf("two FIFOs: %v %v", same, err)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		plan, err := planOverlay(a)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		got, err := newUpdateCompare(b, nil, nil, false).updateChanges(plan)
+		if err != nil || len(got) != 1 || got[0] != "p (changed)" {
+			t.Errorf("two FIFOs: %q %v", got, err)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("waited on a FIFO")
 	}
 }
 

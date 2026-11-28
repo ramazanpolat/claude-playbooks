@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -106,6 +107,10 @@ var updateAsks = func() bool { return isTerminal(os.Stdin) && isTerminal(os.Stdo
 // meanwhile could.
 var updateStaged = func() {}
 
+// updateCompared runs when a dry run has compared the files, before it lets
+// go of the registry lock; a test checks the lock is still held there.
+var updateCompared = func() {}
+
 func runUpdate(cmd *cobra.Command, args []string) error {
 	name := args[0]
 	pb, err := playbook.Require(config.ResolvePlaybooksDir(), name)
@@ -180,6 +185,11 @@ func runPlaybookUpdate(w io.Writer, name string, o updateOpts) error {
 		return err
 	}
 
+	// Until the overlay starts nothing in the install changes: Ctrl-C or
+	// SIGTERM there removes the staged source on its way out. From the
+	// overlay on, a signal is handled as it always was.
+	stopSignals := removeStagingOnSignal()
+	defer stopSignals()
 	work, cleanup, err := stageSource(w, pb.Manifest.Source.Repository, isGitURL(pb.Manifest.Source.Repository), pb.Manifest.Source.Branch, pb.Manifest.Source.Subdir)
 	if err != nil {
 		return fmt.Errorf("failed to fetch latest source: %w", err)
@@ -212,42 +222,38 @@ func runPlaybookUpdate(w io.Writer, name string, o updateOpts) error {
 	}
 
 	if o.dryRun {
-		// What the overlay would replace: the live manifest read again under
-		// the registry lock, as the update reads it; the manifest assembled,
-		// and its mode set, as the update does, in the staging directory;
-		// then the staged tree copied as the overlay copies it into a
-		// scratch folder (a link inside the source becomes the file or
-		// folder it names, each folder and file takes the source's mode),
-		// and that copy compared with the install, entry by entry. Both
-		// folders are removed after.
+		// What the overlay would replace, all under the registry lock, as
+		// the update does it: the live manifest read again; the manifest
+		// assembled, and its mode set, in the staging directory; then the
+		// staged tree planned as the overlay copies it (walkCopy: a link
+		// inside the source becomes the file or folder it names, each
+		// folder and file takes the source's mode) and compared with the
+		// install, entry by entry, without copying it anywhere.
 		unlock, lerr := lockRegistry()
 		if lerr != nil {
 			return lerr
 		}
 		live, err := liveForActivation(name, root, rootInfo, pb.Manifest.Source)
-		var cerr error
-		if err == nil {
-			_, cerr = prepareUpdatedManifest(work, root, stagedManifest, live)
-		}
-		unlock()
 		if err != nil {
+			unlock()
 			return err
 		}
 		var changes []string
+		_, cerr := prepareUpdatedManifest(work, root, stagedManifest, live)
 		if cerr == nil {
-			var view string
-			var removeView func()
-			if view, removeView, cerr = overlayView(work); cerr == nil {
+			var plan *overlayPlan
+			if plan, cerr = planOverlay(work); cerr == nil {
 				var skills []string
 				for n, r := range live.Skills {
 					if r != nil {
 						skills = append(skills, n)
 					}
 				}
-				changes, cerr = newUpdateCompare(root, preserve, skills, isGitURL(pb.Manifest.Source.Repository)).updateChanges(view)
-				removeView()
+				changes, cerr = newUpdateCompare(root, preserve, skills, isGitURL(pb.Manifest.Source.Repository)).updateChanges(plan)
 			}
 		}
+		updateCompared()
+		unlock()
 		fmt.Fprintf(w, "%s\n", name)
 		fmt.Fprintf(w, "  installed: %s\n", displayVersion(fromVersion))
 		fmt.Fprintf(w, "  available: %s\n", displayVersion(toVersion))
@@ -267,6 +273,9 @@ func runPlaybookUpdate(w io.Writer, name string, o updateOpts) error {
 		}
 		fmt.Fprintf(w, "  migrate:   %s\n", step.describe())
 		fmt.Fprintln(w, "Nothing was changed (--dry-run).")
+		if cerr != nil {
+			return &commandExitError{code: exitNotKnown}
+		}
 		return nil
 	}
 	// A declared migrate step is agreed to before anything changes, even one
@@ -318,6 +327,7 @@ func runPlaybookUpdate(w io.Writer, name string, o updateOpts) error {
 			shipped[e.Name()] = true
 		}
 	}
+	stopSignals()
 	backupPath, err := overlaySource(work, root, preserve)
 	if err != nil {
 		return err
@@ -440,24 +450,45 @@ func prepareUpdatedManifest(work, root string, staged, live *manifest.Manifest) 
 	return updated, nil
 }
 
-// overlayView copies the staged tree work into a new scratch folder as the
-// overlay copies it into an install (overlayDir): what the update would
-// leave in place of each entry it replaces. The function removes it.
-func overlayView(work string) (string, func(), error) {
-	view, err := os.MkdirTemp("", "cpb-update-view-")
+// exitNotKnown is a dry run's exit code when what the update would replace
+// is not known (the files could not be compared).
+const exitNotKnown = 3
+
+// overlayPlan is the staged tree as the overlay would write it into an
+// install (walkCopy), entry by entry, by slash-separated path.
+type overlayPlan struct {
+	entries  map[string]copyEntry
+	children map[string][]string
+}
+
+// planOverlay walks the staged tree work as overlayDir copies it, copying
+// nothing.
+func planOverlay(work string) (*overlayPlan, error) {
+	root, err := filepath.EvalSymlinks(work)
 	if err != nil {
-		return "", func() {}, err
+		return nil, err
 	}
-	remove := func() { os.RemoveAll(view) }
-	if err := overlayDir(work, view); err != nil {
-		remove()
-		return "", func() {}, err
+	p := &overlayPlan{entries: map[string]copyEntry{}, children: map[string][]string{}}
+	err = walkCopy(root, root, map[string]bool{root: true}, ".", func(e copyEntry) error {
+		rel := filepath.ToSlash(e.rel)
+		if _, seen := p.entries[rel]; !seen && rel != "." {
+			dir := path.Dir(rel)
+			p.children[dir] = append(p.children[dir], path.Base(rel))
+		}
+		p.entries[rel] = e
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return view, remove, nil
+	for _, names := range p.children {
+		sort.Strings(names)
+	}
+	return p, nil
 }
 
 // updateCompare is how a dry run compares the staged tree, as the overlay
-// would write it (overlayView), with the install root. What the update
+// would write it (overlayPlan), with the install root. What the update
 // puts back after the overlay is left out on both sides, as the update
 // itself finds it:
 //   - the preserved paths, by spelling and, in the install, under another
@@ -481,6 +512,7 @@ type updateCompare struct {
 	// compared by the commit its HEAD names (gitHead). A local source's
 	// .git is compared as files, like any folder.
 	gitURL bool
+	plan   *overlayPlan
 }
 
 // newUpdateCompare is the comparison for an install root, its preserved
@@ -563,25 +595,20 @@ func listedAs(path string) bool {
 }
 
 // updateChanges is what an update would replace in root: each top-level
-// entry of view, the staged tree as the overlay would write it
-// (overlayView), that is not yet in root ("new") or differs from root's
-// ("changed": its type, a file's bytes or mode, a folder's mode or
-// entries, the install's own extra entries counting, since the overlay
-// replaces the folder whole, or a link's target), what the update puts
-// back left out (updateCompare).
-func (c *updateCompare) updateChanges(view string) ([]string, error) {
-	entries, err := readDirNoFollow(view)
-	if err != nil {
-		return nil, err
-	}
+// entry of plan, the staged tree as the overlay would write it, that is not
+// yet in root ("new") or differs from root's ("changed": its type, a file's
+// bytes or mode, a folder's mode or entries, the install's own extra
+// entries counting, since the overlay replaces the folder whole, or a
+// link's target), what the update puts back left out (updateCompare).
+func (c *updateCompare) updateChanges(plan *overlayPlan) ([]string, error) {
+	c.plan = plan
 	var out []string
-	for _, e := range entries {
-		rel := e.Name()
+	for _, rel := range plan.children["."] {
 		if c.leftOut(rel) {
 			continue
 		}
 		shown := rel
-		if e.IsDir() {
+		if plan.entries[rel].kind == copyDirKind {
 			shown += "/"
 		}
 		if _, err := os.Lstat(filepath.Join(c.root, rel)); errors.Is(err, os.ErrNotExist) {
@@ -590,7 +617,7 @@ func (c *updateCompare) updateChanges(view string) ([]string, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		same, err := c.sameTree(filepath.Join(view, rel), filepath.Join(c.root, rel), rel)
+		same, err := c.sameTree(rel, filepath.Join(c.root, rel))
 		if err != nil {
 			return nil, err
 		}
@@ -601,11 +628,11 @@ func (c *updateCompare) updateChanges(view string) ([]string, error) {
 	return out, nil
 }
 
-// sameTree reports whether a (as the overlay writes it) and b (installed)
-// are the same at rel, what the update puts back left out.
-func (c *updateCompare) sameTree(a, b, rel string) (bool, error) {
-	ai, err := os.Lstat(a)
-	if errors.Is(err, os.ErrNotExist) {
+// sameTree reports whether the plan's entry at rel (as the overlay writes
+// it) and b (installed) are the same, what the update puts back left out.
+func (c *updateCompare) sameTree(rel, b string) (bool, error) {
+	e, ok := c.plan.entries[rel]
+	if !ok {
 		// A folder the restore of a preserved path below it creates, when
 		// the source does not ship it; otherwise the install's own, which
 		// the overlay removes.
@@ -613,8 +640,6 @@ func (c *updateCompare) sameTree(a, b, rel string) (bool, error) {
 			return c.onlyPutBack(b, rel)
 		}
 		return false, nil
-	} else if err != nil {
-		return false, err
 	}
 	bi, err := os.Lstat(b)
 	if errors.Is(err, os.ErrNotExist) {
@@ -622,69 +647,74 @@ func (c *updateCompare) sameTree(a, b, rel string) (bool, error) {
 	} else if err != nil {
 		return false, err
 	}
-	if ai.Mode().Type() != bi.Mode().Type() {
-		return false, nil
-	}
-	switch {
-	case ai.Mode()&os.ModeSymlink != 0:
-		la, err := os.Readlink(a)
-		if err != nil {
-			return false, err
+	switch e.kind {
+	case copyLinkKind:
+		if bi.Mode()&os.ModeSymlink == 0 {
+			return false, nil
 		}
 		lb, err := os.Readlink(b)
-		return err == nil && la == lb, err
-	case ai.IsDir():
+		return err == nil && lb == e.link, err
+	case copyDirKind:
 		// The overlay makes each folder it writes with the source's mode.
-		if ai.Mode().Perm() != bi.Mode().Perm() {
+		if !bi.IsDir() || e.mode.Perm() != bi.Mode().Perm() {
 			return false, nil
 		}
 		// A git source's .git is a fresh clone's on every update: its
 		// bookkeeping differs each time, the commit it holds need not.
 		if rel == ".git" && c.gitURL {
-			if ha, hb := gitHead(a), gitHead(b); ha != "" && hb != "" {
+			if ha, hb := gitHead(e.from), gitHead(b); ha != "" && hb != "" {
 				return ha == hb, nil
 			}
 		}
 		names := map[string]bool{}
-		for _, dir := range []string{a, b} {
-			ents, err := readDirNoFollow(dir)
-			if err != nil {
-				return false, err
-			}
-			for _, e := range ents {
-				names[e.Name()] = true
-			}
+		for _, n := range c.plan.children[rel] {
+			names[n] = true
 		}
+		ents, err := readDirNoFollow(b)
+		if err != nil {
+			return false, err
+		}
+		for _, en := range ents {
+			names[en.Name()] = true
+		}
+		sorted := make([]string, 0, len(names))
 		for n := range names {
+			sorted = append(sorted, n)
+		}
+		sort.Strings(sorted)
+		for _, n := range sorted {
 			r := rel + "/" + n
 			if c.leftOut(r) {
 				continue
 			}
-			same, err := c.sameTree(filepath.Join(a, n), filepath.Join(b, n), r)
+			same, err := c.sameTree(r, filepath.Join(b, n))
 			if err != nil || !same {
 				return false, err
 			}
 		}
 		return true, nil
-	case ai.Mode().IsRegular():
-		// The manifest's mode is the one prepareUpdatedManifest gave it.
-		if ai.Size() != bi.Size() || ai.Mode().Perm() != bi.Mode().Perm() {
-			return false, nil
-		}
-		ab, err := readRegular(a, -1)
-		if errors.Is(err, errNotComparable) {
-			return false, nil
-		} else if err != nil {
-			return false, err
-		}
-		bb, err := readRegular(b, -1)
-		if errors.Is(err, errNotComparable) {
-			return false, nil
-		}
-		return err == nil && bytes.Equal(ab, bb), err
 	}
-	// A FIFO, a device, a socket: never opened, so never the same.
-	return false, nil
+	// A file: the manifest's mode is the one prepareUpdatedManifest gave
+	// it. The source's file is read as the overlay reads it; one that is
+	// not a regular file (a FIFO, a device) is never opened, so never the
+	// same.
+	if !bi.Mode().IsRegular() || e.mode.Perm() != bi.Mode().Perm() {
+		return false, nil
+	}
+	if ai, err := os.Lstat(e.from); err != nil || ai.Size() != bi.Size() {
+		return false, err
+	}
+	ab, err := readRegular(e.from, -1)
+	if errors.Is(err, errNotComparable) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	bb, err := readRegular(b, -1)
+	if errors.Is(err, errNotComparable) {
+		return false, nil
+	}
+	return err == nil && bytes.Equal(ab, bb), err
 }
 
 // onlyPutBack reports whether b, an install folder the source does not
@@ -806,26 +836,46 @@ func gitHead(dir string) string {
 	if !errors.Is(err, os.ErrNotExist) {
 		return "" // a link, a FIFO, a folder: cpb cannot tell
 	}
-	packed, err := readGitFile(dir, "packed-refs", gitPackedRefsMax)
+	// packed-refs is read a line at a time, whatever its size; a line
+	// longer than any ref line leaves cpb unable to tell.
+	f, err := openGitFile(dir, "packed-refs")
 	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(packed), "\n") {
-		if id, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok && name == ref && gitObjectID.MatchString(id) {
+	defer f.Close()
+	lines := bufio.NewScanner(f)
+	lines.Buffer(make([]byte, 0, 4<<10), gitRefLineMax)
+	for lines.Scan() {
+		if id, name, ok := strings.Cut(strings.TrimSpace(lines.Text()), " "); ok && name == ref && gitObjectID.MatchString(id) {
 			return id
 		}
 	}
 	return ""
 }
 
-// gitPackedRefsMax is the largest packed-refs gitHead reads; a larger one
-// leaves .git compared as files.
-const gitPackedRefsMax = 8 << 20
+// gitRefLineMax is the longest packed-refs line gitHead reads: an object id,
+// a space and a ref name, with room to spare.
+const gitRefLineMax = 64 << 10
 
-// readGitFile reads rel (slash-separated) below dir: each folder on the way
-// a real one (a link refuses), the file a regular one opened without
-// following and without waiting, at most max bytes.
+// readGitFile reads rel (slash-separated) below dir as openGitFile opens
+// it, at most max bytes.
 func readGitFile(dir, rel string, max int64) ([]byte, error) {
+	f, err := openGitFile(dir, rel)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err == nil && int64(len(b)) > max {
+		return nil, errNotComparable
+	}
+	return b, err
+}
+
+// openGitFile opens rel (slash-separated) below dir: each folder on the way
+// a real one (a link refuses), the file a regular one opened without
+// following and without waiting.
+func openGitFile(dir, rel string) (*os.File, error) {
 	p := dir
 	parts := strings.Split(rel, "/")
 	for _, part := range parts[:len(parts)-1] {
@@ -838,7 +888,7 @@ func readGitFile(dir, rel string, max int64) ([]byte, error) {
 			return nil, errNotComparable
 		}
 	}
-	return readRegular(filepath.Join(p, parts[len(parts)-1]), max)
+	return openNoFollow(filepath.Join(p, parts[len(parts)-1]), false)
 }
 
 var (

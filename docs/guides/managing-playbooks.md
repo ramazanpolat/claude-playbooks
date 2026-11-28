@@ -211,6 +211,10 @@ cpb update awesome --dry-run    # the available version, what it would replace, 
 cpb update awesome
 ```
 
+A dry run that cannot compare the files says `replaces:  not known` and
+exits 3; a script can tell that from an answer, which exits 0. Ctrl-C while
+the source is being fetched removes what was fetched and changes nothing.
+
 Git installs record their repository, branch and selected subdirectory, and a
 flat, non-linked install updates natively from that source. There is no
 delegated update script: the CLI owns the update.
