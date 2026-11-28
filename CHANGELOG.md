@@ -20,6 +20,15 @@
 
 ### Fixed
 
+- **A linked playbook finds its macOS Keychain login.** Claude Code names a
+  config directory's Keychain items by its `CLAUDE_CONFIG_DIR` string as
+  given, without resolving a link. cpb launched a playbook linked into a
+  root (`CREATE PLAYBOOK <name> LINK <dir>`) as `<root>/<name>`, so it never
+  saw a login made where the directory lives, and the reverse. It is now
+  launched as the directory its link names, so every root that links one
+  directory finds one login. A login held only under the link's own path,
+  from launches through the link before, is kept and still used.
+
 - **The context window for a model id Claude Code does not know**, in the
   guide `docs/guides/openai-compatible-provider.md` (docs only, no change to
   cpb): Claude Code assumes the window its warning names (1M tokens in Claude

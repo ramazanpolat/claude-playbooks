@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"regexp"
 	"runtime"
 )
@@ -81,6 +82,46 @@ func configKeychainService(configDir string) (service string, ok bool) {
 	}
 	sum := sha256.Sum256([]byte(configDir))
 	return machineKeychainService + "-" + hex.EncodeToString(sum[:])[:8], true
+}
+
+// LaunchConfigDir is the CLAUDE_CONFIG_DIR a launch of the playbook at path
+// passes Claude Code. Claude Code names a config directory's Keychain items
+// by the CLAUDE_CONFIG_DIR string exactly as given, a link not resolved
+// (Claude Code 2.1.332): a playbook linked into a root, <root>/<name> a link
+// to its directory, launched as <root>/<name>, looks for its login under
+// another name than its directory launched where it lives. So a linked
+// playbook is launched as the directory its link names, spelled as the link
+// spells it, and every registration of one directory finds one login. A
+// login Claude Code holds only under the link's own path, from launches
+// through the link before, is kept: while the directory's own name holds
+// none and the link's does, the link's path is passed.
+func LaunchConfigDir(path string) string {
+	fi, err := os.Lstat(path)
+	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		return path
+	}
+	target, err := os.Readlink(path)
+	if err != nil || target == "" {
+		return path
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(path), target)
+	}
+	target = filepath.Clean(target)
+	if hostOS == "darwin" && ownKeychainLogin(target) != KeychainPresent && ownKeychainLogin(path) == KeychainPresent {
+		return path
+	}
+	return target
+}
+
+// ownKeychainLogin probes the Keychain item Claude Code keeps a config
+// directory's own login in, run with CLAUDE_CONFIG_DIR set to dir.
+func ownKeychainLogin(dir string) KeychainState {
+	service, ok := configKeychainService(dir)
+	if !ok {
+		return KeychainUnknown
+	}
+	return keychainProbe(keychainAccount(), service)
 }
 
 // keychainLogin probes the items a stored-login launch of configDir can

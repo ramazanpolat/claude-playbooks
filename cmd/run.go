@@ -474,7 +474,9 @@ func runRunOnce(cmd *cobra.Command, args []string) error {
 	// the authentication decision, credential sync, quarantine, the
 	// governing manifest lookup -- then operates on it uniformly, with no
 	// special case for where it came from.
-	configDir := pb.Path
+	// A linked playbook runs as the directory its link names, where its
+	// login is (auth.LaunchConfigDir).
+	configDir := auth.LaunchConfigDir(pb.Path)
 	if override {
 		configDir = overrideDir
 	}

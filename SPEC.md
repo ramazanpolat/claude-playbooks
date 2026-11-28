@@ -385,6 +385,8 @@ Creates `<root>/<name>/` with a `CLAUDE.md` that says what a playbook is and imp
 
 Registers a directory in place: `<root>/<name>` becomes a symlink to `<dir>`, and nothing is copied. The directory must have a `.playbook`; a statement never prompts for one. The launcher is `SET launcher = '<launcher>'`, else the target manifest's `launcher`, else `<name>`. A launcher that differs from the target manifest's is refused: that manifest is shared with every registry that links the directory, so it is the target's state, and statements that write it are refused too (see *Environment overrides*). A login the directory carries is set aside before the credential sync, unless the directory is isolated (`isolated_login = true` keeps its own). Nothing in the directory is deleted, and `DROP PLAYBOOK` removes only the link. Of the properties, `LINK` takes only `launcher`.
 
+A linked playbook is launched as the directory its link names, spelled as the link spells it (`<dir>` made absolute), not as `<root>/<name>`. Claude Code names a config directory's macOS Keychain items by its `CLAUDE_CONFIG_DIR` string exactly as given, a link not resolved, so the directory launched where it lives and linked from any number of roots finds one login. A login Claude Code holds only under the link's own path (from earlier launches through the link) is kept: while the directory's own name holds no login and the link's does, the link's path is passed. `cpb auth status` and `cpb ask` use the same directory as the launch.
+
 ### `CREATE PLAYBOOK <name> FROM <source>`
 
 Installs a single playbook from a source, as `<name>`: `FROM` reads "install from a source", a Git repository or a local directory. The result is always **one flat playbook** under the playbooks root.
@@ -3819,6 +3821,8 @@ Equivalent to:
 ```bash
 CLAUDE_CONFIG_DIR=~/.claude-playbooks/<name> claude [claude-flags...]
 ```
+
+(For a linked playbook, `CLAUDE_CONFIG_DIR` is the directory its link names; see `CREATE PLAYBOOK <name> LINK <dir>`.)
 
 Flag parsing is disabled so arbitrary `claude` flags pass through, with one check: a `--settings` among them (`--settings <file>`, `--settings=<file>`, or inline JSON) that sets an account's variable in its `env` or names an `apiKeyHelper` refuses the launch, as the settings files do (see *Derived at launch*). The global `--playbooks-dir` flag is extracted from the argument list before forwarding; launch flags are extracted from the leading positions described above.
 
