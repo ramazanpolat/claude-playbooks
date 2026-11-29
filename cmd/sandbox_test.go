@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -304,8 +305,15 @@ func TestRunSandboxDetachesSharedLogin(t *testing.T) {
 	if _, err := os.Lstat(store); !os.IsNotExist(err) {
 		t.Fatalf("store after a token launch: %v", err)
 	}
-	if calls := sbxCalls(t, log); !strings.Contains(calls[len(calls)-1], "-e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-x") || strings.Contains(calls[len(calls)-1], "mkdir -p") {
+	// The subscription token stays on the host, as the API keys do: the
+	// proxy injects it for the endpoint host, and the sandbox sees the
+	// placeholder.
+	calls = sbxCalls(t, log)
+	if attach := calls[len(calls)-1]; !strings.Contains(attach, "-e CLAUDE_CODE_OAUTH_TOKEN=cpb-box-CLAUDE_CODE_OAUTH_TOKEN ") || strings.Contains(attach, "sk-ant-oat01-x") || strings.Contains(attach, "mkdir -p") {
 		t.Fatalf("token attach: %q", calls)
+	}
+	if !slices.Contains(calls, "secret set-custom --host api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN --value sk-ant-oat01-x --placeholder cpb-box-CLAUDE_CODE_OAUTH_TOKEN --sandbox cpb-box") {
+		t.Fatalf("token not registered at the proxy: %q", calls)
 	}
 	// Restore the shared link for the host-launch check below.
 	if err := os.Symlink(want, store); err != nil {

@@ -973,8 +973,7 @@ func checkMountedManifests(configPath string, mounts []string) error {
 			if m != nil && m.Env != nil {
 				for _, key := range secretEnvVars {
 					if m.Env.Set[key] != "" {
-						// The account key that holds it: auth_token or api_key.
-						acctKey := strings.ToLower(strings.TrimPrefix(key, "ANTHROPIC_"))
+						acctKey := secretAccountKey[key]
 						return fmt.Errorf("%s is set in %s, which the sandbox mounts: the key would be readable inside. Move it to an account, which lives outside the mount (cpb CREATE ACCOUNT <account> SET provider = '<provider>', %s FROM '<ref>'; cpb ALTER PLAYBOOK <playbook> USE ACCOUNT <account> UNSET VAR %s), or set [sandbox] secrets = \"env\" to accept the exposure", key, filepath.Join(dir, manifest.FileName), acctKey, key)
 					}
 				}
@@ -1368,11 +1367,19 @@ func sandboxMarker(shareSkills bool) string {
 	return "skills=private"
 }
 
-// secretEnvVars are the backend API keys Claude Code sends as request
-// headers to its API endpoint: injectable at the proxy. The subscription
-// token is not among them: Claude Code checks its shape locally, and a
-// placeholder would not pass.
-var secretEnvVars = []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"}
+// secretEnvVars are the credentials Claude Code sends as request headers
+// to its API endpoint, so the proxy can inject them: the two API keys and
+// the subscription token, which goes out as a bearer token like
+// ANTHROPIC_AUTH_TOKEN. Claude Code takes the token's value as given, a
+// placeholder included.
+var secretEnvVars = []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", auth.OAuthTokenEnv}
+
+// secretAccountKey is the account key that holds each of secretEnvVars.
+var secretAccountKey = map[string]string{
+	"ANTHROPIC_AUTH_TOKEN": "auth_token",
+	"ANTHROPIC_API_KEY":    "api_key",
+	auth.OAuthTokenEnv:     "claude_token",
+}
 
 // secretPlaceholder is the value an sbx sandbox sees for env: stable per
 // sandbox and variable, so re-registering it updates the secret in place
@@ -1415,9 +1422,10 @@ func injectSecrets(backend sandboxBackend, sandbox string, env []string, mode st
 				value = v
 			}
 		}
-		// The fixed value of an account that sends no key is no secret: it
-		// enters as it is, and a key registered by an earlier launch goes.
-		if value == "" || value == auth.NoCredentialPlaceholder {
+		// The fixed value of an account that sends no key, or uses no Claude
+		// login, is no secret: it enters as it is, and a key registered by
+		// an earlier launch goes.
+		if value == "" || value == auth.NoCredentialPlaceholder || value == auth.NoLoginPlaceholder {
 			done, err := backend.revoke(sandbox, host, key, registered)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Warning: %s is no longer in the environment but its proxy mapping could not be revoked (%v)\n", key, err)

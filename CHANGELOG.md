@@ -32,6 +32,18 @@
 
 ### Changed
 
+- **A sandboxed launch keeps the Claude Code login token on the host.**
+  `CLAUDE_CODE_OAUTH_TOKEN` used to enter an `sbx` sandbox as its real
+  value. It is now registered at the sandbox proxy for the endpoint host,
+  as `auth_token` and `api_key` are, and the sandbox sees a placeholder.
+  Claude Code takes the placeholder as it would the token; the proxy puts
+  the token into the request on its way to that host. With the playbook
+  routed to another host, Claude Code's account-detail calls to
+  `api.anthropic.com` carry the placeholder and fail, and the session goes
+  on. A manifest under a mount that sets the token is refused, as one that
+  sets a key is. `[sandbox] secrets = "env"` still passes it in as a plain
+  value.
+
 - **`cpb update --dry-run` compares without copying the source.** It walks
   the staged source as the update copies it, the same walk, so it no longer
   writes a second copy into the temp folder: about half the temp space and
