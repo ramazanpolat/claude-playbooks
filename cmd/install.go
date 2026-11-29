@@ -316,7 +316,8 @@ func stageSource(w io.Writer, source string, isGit bool, ref, subdir string) (st
 		if err != nil {
 			return "", func() {}, err
 		}
-		cleanup := func() { os.RemoveAll(tmp) }
+		holdStaging(tmp)
+		cleanup := func() { os.RemoveAll(tmp); releaseStaging(tmp) }
 
 		args := []string{"clone", "--depth=1"}
 		if ref != "" {
@@ -346,7 +347,7 @@ func stageSource(w io.Writer, source string, isGit bool, ref, subdir string) (st
 		} else {
 			gitCmd.Stdout, gitCmd.Stderr = w, w
 		}
-		err = gitCmd.Run()
+		err = runStagingChild(gitCmd)
 		if held.Len() > 0 {
 			io.WriteString(w, redactURLCredentials(held.String()))
 		}
@@ -404,7 +405,8 @@ func stageSource(w io.Writer, source string, isGit bool, ref, subdir string) (st
 	if err != nil {
 		return "", func() {}, err
 	}
-	cleanup := func() { os.RemoveAll(tmp) }
+	holdStaging(tmp)
+	cleanup := func() { os.RemoveAll(tmp); releaseStaging(tmp) }
 	if err := copyDir(work, tmp); err != nil {
 		cleanup()
 		return "", func() {}, fmt.Errorf("failed to stage %s: %w", redactSourceURL(source), err)
@@ -645,24 +647,18 @@ func copyDir(src, dst string) error {
 	return copyDirWithinRoot(root, dst, root, map[string]bool{root: true}, false)
 }
 
-// visited holds resolved directories already being copied; a symlink that
-// resolves to one of them would recurse forever, so it is preserved as-is.
+// copyDirWithinRoot copies src to dst as walkCopy plans it. keepRootMode:
+// dst is a LIVE install during an update, holding runtime files the source
+// knows nothing about, and its mode is the user's (a private 0700 must
+// stay private); only a root this copy creates takes the source's mode.
 func copyDirWithinRoot(src, dst, root string, visited map[string]bool, keepRootMode bool) error {
-	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel)
-		if info.IsDir() {
-			if rel == "." && keepRootMode {
-				// The destination root is a LIVE install during an update,
-				// holding runtime files the source knows nothing about. Its
-				// mode is the pilot's (a private 0700 must stay private);
-				// only a root this copy creates takes the source's mode.
+	return walkCopy(src, root, visited, ".", func(e copyEntry) error {
+		stagingWrite.RLock()
+		defer stagingWrite.RUnlock()
+		target := filepath.Join(dst, e.rel)
+		switch e.kind {
+		case copyDirKind:
+			if e.rel == "." && keepRootMode {
 				if _, statErr := os.Lstat(target); statErr == nil {
 					return nil
 				} else if !os.IsNotExist(statErr) {
@@ -676,10 +672,59 @@ func copyDirWithinRoot(src, dst, root string, visited map[string]bool, keepRootM
 			} else if statErr != nil && !os.IsNotExist(statErr) {
 				return statErr
 			}
-			if err := os.MkdirAll(target, info.Mode()); err != nil {
+			if err := os.MkdirAll(target, e.mode); err != nil {
 				return err
 			}
-			return os.Chmod(target, info.Mode().Perm())
+			return os.Chmod(target, e.mode.Perm())
+		case copyLinkKind:
+			if err := removeAny(target); err != nil {
+				return err
+			}
+			return os.Symlink(e.link, target)
+		}
+		return copyFile(e.from, target, e.mode)
+	})
+}
+
+// copyKind is what walkCopy makes at an entry.
+type copyKind int
+
+const (
+	copyDirKind copyKind = iota
+	copyFileKind
+	copyLinkKind
+)
+
+// copyEntry is one entry walkCopy makes: at rel below the destination
+// ("." for its root), a folder with mode, a copy of the file from with
+// mode, or a link whose target is link.
+type copyEntry struct {
+	kind copyKind
+	rel  string
+	from string
+	mode os.FileMode
+	link string
+}
+
+// walkCopy is how a copy of src is made, entry by entry, in the order it is
+// made, each entry's rel joined below rel: one walk serves the copy itself
+// (copyDirWithinRoot) and the dry run's comparison (planOverlay), so the two
+// never disagree. A link that resolves to a file or folder inside root
+// becomes that file or folder; any other link stays a link. visited holds
+// resolved folders already being copied: a link that resolves to one of
+// them would recurse forever, so it stays a link.
+func walkCopy(src, root string, visited map[string]bool, rel string, do func(copyEntry) error) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		r, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		r = filepath.Join(rel, r)
+		if info.IsDir() {
+			return do(copyEntry{kind: copyDirKind, rel: r, from: path, mode: info.Mode()})
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			link, err := os.Readlink(path)
@@ -690,23 +735,17 @@ func copyDirWithinRoot(src, dst, root string, visited map[string]bool, keepRootM
 				if targetInfo, err := os.Stat(resolved); err == nil && pathWithin(root, resolved) {
 					if targetInfo.IsDir() {
 						if visited[resolved] {
-							if err := removeAny(target); err != nil {
-								return err
-							}
-							return os.Symlink(link, target)
+							return do(copyEntry{kind: copyLinkKind, rel: r, link: link})
 						}
 						visited[resolved] = true
-						return copyDirWithinRoot(resolved, target, root, visited, false)
+						return walkCopy(resolved, root, visited, r, do)
 					}
-					return copyFile(resolved, target, targetInfo.Mode())
+					return do(copyEntry{kind: copyFileKind, rel: r, from: resolved, mode: targetInfo.Mode()})
 				}
 			}
-			if err := removeAny(target); err != nil {
-				return err
-			}
-			return os.Symlink(link, target)
+			return do(copyEntry{kind: copyLinkKind, rel: r, link: link})
 		}
-		return copyFile(path, target, info.Mode())
+		return do(copyEntry{kind: copyFileKind, rel: r, from: path, mode: info.Mode()})
 	})
 }
 
