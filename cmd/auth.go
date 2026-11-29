@@ -124,7 +124,7 @@ func runAuthStatus(cmd *cobra.Command, args []string) error {
 		}
 	}
 	for _, pb := range pbs {
-		rows = append(rows, authRow{Report: auth.Inspect(pb.Name, pb.Path, now)})
+		rows = append(rows, authRow{Report: auth.Inspect(pb.Name, auth.LaunchConfigDir(pb.Path), now)})
 	}
 	if authStatusClaude {
 		for i := range rows {

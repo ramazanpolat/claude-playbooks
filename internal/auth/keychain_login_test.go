@@ -197,3 +197,67 @@ func TestInspectIsolatedSharedLink(t *testing.T) {
 		t.Errorf("a dangling shared link: login %q, want none", r.Login())
 	}
 }
+
+// A linked playbook runs as the directory its link names, spelled as the
+// link spells it, so every root that links one directory finds one login;
+// a login Claude Code holds only under the link's own path is kept.
+func TestLaunchConfigDir(t *testing.T) {
+	oldOS := hostOS
+	t.Cleanup(func() { hostOS = oldOS })
+	base := t.TempDir()
+	target := filepath.Join(base, "src", "pb")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "root")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	abs := filepath.Join(root, "abs")
+	if err := os.Symlink(target, abs); err != nil {
+		t.Fatal(err)
+	}
+	rel := filepath.Join(root, "rel")
+	if err := os.Symlink(filepath.Join("..", "src", "pb"), rel); err != nil {
+		t.Fatal(err)
+	}
+	own := func(dir string) string {
+		s, _ := configKeychainService(dir)
+		return s
+	}
+
+	hostOS = "darwin"
+	stubKeychainItems(t, nil)
+	if got := LaunchConfigDir(target); got != target {
+		t.Errorf("a directory: %q", got)
+	}
+	if got := LaunchConfigDir(filepath.Join(base, "missing")); got != filepath.Join(base, "missing") {
+		t.Errorf("a missing path: %q", got)
+	}
+	for _, link := range []string{abs, rel} {
+		for _, c := range []struct {
+			name  string
+			items map[string]KeychainState
+			want  string
+		}{
+			{"no login anywhere", nil, target},
+			{"the directory's login", map[string]KeychainState{own(target): KeychainPresent}, target},
+			{"both", map[string]KeychainState{own(target): KeychainPresent, own(link): KeychainPresent}, target},
+			{"only the link's", map[string]KeychainState{own(link): KeychainPresent}, link},
+			{"the directory's unknown, the link's present", map[string]KeychainState{own(target): KeychainUnknown, own(link): KeychainPresent}, link},
+			{"the link's unknown", map[string]KeychainState{own(link): KeychainUnknown}, target},
+		} {
+			stubKeychainItems(t, c.items)
+			if got := LaunchConfigDir(link); got != c.want {
+				t.Errorf("%s, %s: %q, want %q", filepath.Base(link), c.name, got, c.want)
+			}
+		}
+	}
+
+	// Without a Keychain the link's target, whatever a probe would say.
+	hostOS = "linux"
+	stubKeychainItems(t, map[string]KeychainState{own(abs): KeychainPresent})
+	if got := LaunchConfigDir(abs); got != target {
+		t.Errorf("off macOS: %q", got)
+	}
+}

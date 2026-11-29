@@ -195,7 +195,7 @@ func launchRoute(pb *playbook.Playbook, origins []envset.Origin, model *modelJSO
 	}
 	r.Egress = routeEgress(origins)
 	// The login: the same report auth status prints, so the two agree.
-	rep := auth.Inspect(pb.Name, pb.Path, time.Now())
+	rep := auth.Inspect(pb.Name, auth.LaunchConfigDir(pb.Path), time.Now())
 	switch {
 	case tokenSet || (acct.sel.Account == nil && (rep.Mode == auth.ModeToken || rep.Mode == auth.ModePlaybookToken)):
 		r.Auth = "token-set"

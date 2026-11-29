@@ -404,7 +404,7 @@ func checkAskLaunch(s *askStep, args []string, root string) error {
 		if pb == nil {
 			return fmt.Errorf("unknown playbook %q", target)
 		}
-		configDir = pb.Path
+		configDir = auth.LaunchConfigDir(pb.Path)
 		if dir, override, err := config.ResolveConfigDirOverride(); err == nil && override {
 			configDir = dir
 		}

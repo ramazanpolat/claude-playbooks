@@ -127,7 +127,10 @@ func askTargetSignIn(root string, pb *playbook.Playbook, flag string, allowOther
 // account, which blocks every other credential, so the question keeps none
 // beside the login either.
 func askLoginSignIn(pb *playbook.Playbook, flag string, onAccount bool) (askSignIn, error) {
-	rep := auth.InspectOn(pb.Name, pb.Path, flag, time.Now())
+	// The directory a launch of pb runs as, where its login is
+	// (auth.LaunchConfigDir): a linked playbook's is its link's target.
+	dir := auth.LaunchConfigDir(pb.Path)
+	rep := auth.InspectOn(pb.Name, dir, flag, time.Now())
 	switch rep.Mode {
 	case auth.ModeToken:
 		// The machine's token, from the file every launch reads; an
@@ -141,7 +144,7 @@ func askLoginSignIn(pb *playbook.Playbook, flag string, onAccount bool) (askSign
 	case auth.ModeIsolatedLogin:
 		switch rep.Login() {
 		case "store", "keychain":
-			return askSignIn{mode: askLoginPlaybook, configDir: pb.Path}, nil
+			return askSignIn{mode: askLoginPlaybook, configDir: dir}, nil
 		case "unknown":
 			return askSignIn{}, fmt.Errorf("%s's own login cannot be read (cpb auth status %s says more): nothing was sent", pb.Name, pb.Name)
 		}
