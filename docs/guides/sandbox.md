@@ -76,10 +76,11 @@ lives on that host.
 
 The key of the account a launch runs on never enters the sandbox either.
 Accounts live in the playbooks root, which is never mounted. `cpb` registers
-the account's `auth_token` or `api_key` with `sbx` as a proxy-injected secret
-for the endpoint host and hands the sandbox a placeholder; the host-side proxy
-swaps the real key into the request headers on the way out, and only for that
-host. Change the account's key and the next launch updates it; move the
+the account's `auth_token` or `api_key`, or the Claude Code login token
+(`CLAUDE_CODE_OAUTH_TOKEN`) when the launch uses one, with `sbx` as a
+proxy-injected secret for the endpoint host and hands the sandbox a
+placeholder; the host-side proxy swaps the real value into the request
+headers on the way out, and only for that host. Change the account's key and the next launch updates it; move the
 playbook to an account without one and the next launch revokes the mapping.
 An account whose key is a secret reference is refused in a sandbox in this
 release. A router on
@@ -91,12 +92,16 @@ When a key does go in:
 
 - **`[sandbox] secrets = "env"`** passes keys in as plain variables. It is the
   only way to do that, and a choice you make in the manifest.
-- **A Claude Code login token** (`CLAUDE_CODE_OAUTH_TOKEN`), when the launch
-  uses one, goes in: Claude Code checks its shape locally, so a placeholder
-  would not work.
 - **Never because a registration failed.** If `cpb` cannot register a key with
   the proxy, the launch stops and names the key and the host (never the
   value). Retry, or choose `secrets = "env"`.
+
+The login token is a bearer token to the endpoint host, as `auth_token` is.
+Claude Code also calls `api.anthropic.com` with it for account details; when
+the playbook is routed elsewhere, those calls carry the placeholder and fail,
+and the session goes on. A login made with `/login` inside the sandbox is a
+different thing: it lives in the sandbox's own login file, not in a
+variable.
 
 The shared `sbx` skills store stays out as well.
 

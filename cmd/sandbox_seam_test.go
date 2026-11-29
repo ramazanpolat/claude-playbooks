@@ -2,9 +2,15 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ramazanpolat/claude-playbooks/internal/auth"
+	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 )
 
 // seamBackend is a sandboxBackend whose secret returns a placeholder of its
@@ -60,7 +66,7 @@ func TestInjectSecretsBackendOwnedPlaceholder(t *testing.T) {
 	if want := []string{"ANTHROPIC_BASE_URL=http://router.local:9/v1", "MODEL=glm"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("attach env: got %q, want %q", got, want)
 	}
-	if want := []string{"revoke cpb-x router.local ANTHROPIC_AUTH_TOKEN", "secret cpb-x router.local ANTHROPIC_API_KEY"}; !reflect.DeepEqual(b.calls, want) {
+	if want := []string{"revoke cpb-x router.local ANTHROPIC_AUTH_TOKEN", "secret cpb-x router.local ANTHROPIC_API_KEY", "revoke cpb-x router.local CLAUDE_CODE_OAUTH_TOKEN"}; !reflect.DeepEqual(b.calls, want) {
 		t.Fatalf("calls: got %q, want %q", b.calls, want)
 	}
 	for _, want := range []string{"Secret ANTHROPIC_AUTH_TOKEN revoked at the proxy", "Secret ANTHROPIC_API_KEY stays on the host: injected at the proxy for router.local"} {
@@ -82,5 +88,64 @@ func TestInjectSecretsBackendOwnedPlaceholder(t *testing.T) {
 	_, err = injectSecrets(b, "cpb-x", []string{"ANTHROPIC_API_KEY=real-key"}, "")
 	if err == nil || !strings.Contains(err.Error(), "<redacted>") || strings.Contains(err.Error(), "real-key") {
 		t.Fatalf("failed registration: %v", err)
+	}
+}
+
+// The subscription token is injected at the proxy as the API keys are: for
+// the endpoint host (api.anthropic.com when no address is set), and the
+// sandbox gets what the backend says it sees. The fixed value of a launch
+// on an account that uses no Claude login is no secret: it enters as it
+// is, and an earlier mapping is revoked.
+func TestInjectSecretsSubscriptionToken(t *testing.T) {
+	b := &seamBackend{inside: "cpb-x-CLAUDE_CODE_OAUTH_TOKEN"}
+	var got []string
+	var err error
+	stderr := captureStderr(t, func() {
+		got, err = injectSecrets(b, "cpb-x", []string{"CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-real", "MODEL=m"}, "")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"CLAUDE_CODE_OAUTH_TOKEN=cpb-x-CLAUDE_CODE_OAUTH_TOKEN", "MODEL=m"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("attach env: got %q, want %q", got, want)
+	}
+	if !slices.Contains(b.calls, "secret cpb-x api.anthropic.com CLAUDE_CODE_OAUTH_TOKEN") {
+		t.Fatalf("calls: %q", b.calls)
+	}
+	if !strings.Contains(stderr, "Secret CLAUDE_CODE_OAUTH_TOKEN stays on the host: injected at the proxy for api.anthropic.com") || strings.Contains(stderr, "sk-ant-oat01-real") {
+		t.Fatalf("stderr: %s", stderr)
+	}
+
+	b = &seamBackend{registered: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "cpb-x-CLAUDE_CODE_OAUTH_TOKEN"}}
+	env := []string{"CLAUDE_CODE_OAUTH_TOKEN=" + auth.NoLoginPlaceholder, "ANTHROPIC_AUTH_TOKEN=" + auth.NoCredentialPlaceholder, "ANTHROPIC_BASE_URL=http://router.local:9/v1"}
+	captureStderr(t, func() { got, err = injectSecrets(b, "cpb-x", env, "") })
+	if err != nil || !reflect.DeepEqual(got, env) {
+		t.Fatalf("fixed values: %v, %q", err, got)
+	}
+	for _, c := range b.calls {
+		if strings.HasPrefix(c, "secret ") {
+			t.Fatalf("a fixed value was registered: %q", b.calls)
+		}
+	}
+	if !slices.Contains(b.calls, "revoke cpb-x router.local CLAUDE_CODE_OAUTH_TOKEN") {
+		t.Fatalf("earlier token mapping not revoked: %q", b.calls)
+	}
+}
+
+// A manifest under a mount that sets the subscription token is refused
+// like one that sets an API key, and the remedy names the account key
+// that holds the token.
+func TestMountedManifestWithTheSubscriptionToken(t *testing.T) {
+	mount := t.TempDir()
+	if err := manifest.Write(mount, &manifest.Manifest{Name: "above", Env: &manifest.Env{Set: map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	pb := filepath.Join(mount, "pb")
+	if err := os.MkdirAll(pb, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := checkMountedManifests(pb, []string{mount})
+	if err == nil || !strings.Contains(err.Error(), "CLAUDE_CODE_OAUTH_TOKEN is set in") || !strings.Contains(err.Error(), "claude_token FROM '<ref>'") || strings.Contains(err.Error(), "sk-ant-oat01-x") {
+		t.Fatalf("mounted token: %v", err)
 	}
 }
