@@ -29,6 +29,14 @@
   directory finds one login. A login held only under the link's own path,
   from launches through the link before, is kept and still used.
 
+- **Table widths come from the Unicode data.** A table on a terminal used to
+  measure some double-width characters as one cell (U+2329, U+232A,
+  supplementary Kana such as U+1B000, Tangut marks), so a description made of
+  them could overflow its column. Widths now come from the East_Asian_Width
+  data, through `go-runewidth`, already part of the build. An Ambiguous
+  character is one cell whatever the locale, so a table measures the same on
+  every machine. Piped output was never truncated.
+
 - **The context window for a model id Claude Code does not know**, in the
   guide `docs/guides/openai-compatible-provider.md` (docs only, no change to
   cpb): Claude Code assumes the window its warning names (1M tokens in Claude
