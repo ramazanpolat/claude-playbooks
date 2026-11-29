@@ -656,33 +656,31 @@ keeps values in the operating system's store:
 | System | Store | Item |
 |---|---|---|
 | macOS | the default Keychain (normally the login one), through `/usr/bin/security` | a generic password, service `cpb`, account `<name>`, label `cpb/<name>`; at most 1536 bytes |
-| Linux, a keyring answers | the Secret Service (GNOME Keyring, KWallet, …), through libsecret's `secret-tool` | attributes `service=cpb`, `name=<name>`, label `cpb <name>`; at most 4096 bytes |
+| Linux, a keyring answers | the Secret Service (GNOME Keyring, KWallet, …): asked over D-Bus whether it holds a name, through libsecret's `secret-tool` for a value | attributes `service=cpb`, `name=<name>`, label `cpb <name>`; at most 4096 bytes |
 | Linux, no keyring (since v4.7.0): no `secret-tool`, or no keyring daemon or session bus | the file store, `$XDG_DATA_HOME/cpb/secrets/` (default `~/.local/share/cpb/secrets/`) | the file `<name>`, mode `0600`, in a `0700` directory: **plaintext at rest**; at most 4096 bytes |
 | other | none | a `cpb:` reference is refused, naming the fix: configure a helper of your own |
 
 - **A store that cannot answer** is never "not stored": `--check` and
   `--store` exit 5, with one line naming the store, the reason and the fix,
   so the store step below is not offered against it. On Linux,
-  `secret-tool lookup` exits 1 both for a missing item and when no Secret
-  Service can be reached (a server or a container with `secret-tool` but no
-  keyring daemon, or no session bus); the default helper tells them apart
-  by its stderr, which is empty only for a missing item. Only two messages,
-  with exit 1, mean "no keyring" and let the file store answer: `The name
-  org.freedesktop.secrets was not provided by any .service files` (a
-  session bus with no keyring daemon) and `Cannot autolaunch D-Bus without
-  X11 $DISPLAY` (no session bus at all); measured with libsecret 0.21.4,
-  and `secret-tool` runs with `LC_ALL=C` so they are not translated.
-  Anything else (another message, such as a stale or malformed bus address;
-  another exit status; a `secret-tool` that crashed or could not start) is
-  a store that cannot answer, exit 5: nothing is written, to the keyring or
-  the file, and a read (a launch) never falls back to the file. Those two
-  messages come from the bus, not from libsecret, so other systems answer
-  otherwise and fail closed. Measured (`LC_ALL=C`): dbus-broker (Fedora 41,
-  libsecret 0.21.7) answers a bus with no keyring daemon on it with `The
-  name is not activatable`; a container with no machine id answers `Cannot
-  spawn a message bus without a machine-id: …`; one with a machine id and
-  a `DISPLAY` with no X server answers `Error spawning command line
-  "dbus-launch --autolaunch=…": Child process exited with code 1`.
+  whether a name is stored is asked of the Secret Service over the session
+  bus, with `org.freedesktop.Secret.Service.SearchItems` (attributes
+  `service=cpb`, `name=<name>`). It returns the paths of the
+  unlocked and of the locked items that match, and nothing else: no value
+  is read, nothing is unlocked, and no prompt comes up, on a desktop or
+  off one. The bus is the one cpb's own environment names, as libsecret
+  finds it: `DBUS_SESSION_BUS_ADDRESS`, else `$XDG_RUNTIME_DIR/bus` when it
+  exists; cpb never starts one. Only two answers mean "no keyring" and let
+  the file store answer: no session bus at all, and a bus on which
+  `org.freedesktop.secrets` is not provided by any program or `.service`
+  file (the bus answers `org.freedesktop.DBus.Error.ServiceUnknown`; a bus
+  that answers with another error name fails closed). Anything else (an
+  address that does not answer, a Secret Service that fails the search, or
+  one that does not answer within the 60-second limit below) is a store
+  that cannot answer, exit 5: nothing is written, to the keyring or the
+  file, and a read (a launch) never falls back to the file. `secret-tool`
+  runs only to read a value (`lookup`) and to store one (`store`), with
+  `LC_ALL=C`.
   **`CPB_SECRET_FILE_STORE=1`** is the deliberate way to the file store on
   such a machine: set in cpb's own environment (the shell cpb runs in;
   cpb hands it to the helper, and neither a playbook's or recipe's
@@ -690,19 +688,16 @@ keeps values in the operating system's store:
   started without cpb's hand-over has no opt-in; it belongs in the
   environment of the one machine that needs it, never in a playbook, and
   a playbook, an env set, `--env` or `--env-file` that declares it is
-  refused), it lets the file store answer when `secret-tool` fails
+  refused), it lets the file store answer when the Secret Service fails
   outright, never when it is slow (a timeout) or holds the name locked.
   The exit-5 line names it. The prompt and the report then say why the
-  file keeps the value. A **locked keyring** answers `lookup` as a missing item
-  does, also when its unlock prompt was dismissed, and `secret-tool store`
-  would then replace the item once it is unlocked; so the helper checks a
-  missing answer with `secret-tool search`, which lists a locked item
-  without unlocking it, and a locked item is a store that cannot answer
-  ("unlock the keyring, then run this again"): `--store` writes it neither
-  in the keyring nor beside it in the file. Unlike on macOS, a check of a
-  locked item may bring up the desktop keyring's unlock prompt, since
-  `lookup` unlocks through the keyring's prompter where one runs; over SSH
-  and on servers without a prompter it answers without one. A `secret-tool` that does not
+  file keeps the value. A **locked keyring** item is listed by the search
+  as locked; `secret-tool store` would replace it once the keyring is
+  unlocked, so a locked item is a store that cannot answer ("unlock the
+  keyring, then run this again"): `--store` writes it neither in the
+  keyring nor beside it in the file. As on macOS, a check brings up no
+  unlock prompt, whoever runs it (`--dry-run`, `--json`, an agent's
+  session). A Secret Service that does not
   answer in time is one too, never a reason to use the file. A file store
   that cannot be trusted (below), with no keyring holding the name, is one.
   On macOS any `security` failure other than "item not

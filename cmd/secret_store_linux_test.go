@@ -4,18 +4,23 @@ package cmd
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-// A stub secret-tool: items are files, its argv goes to a log, and store
-// reads the value from stdin as secret-tool does. STUB_NO_SERVICE makes
-// lookup print that message and exit 1; STUB_LOOKUP_EXIT makes it exit with
-// that status (with STUB_LOOKUP_SAYS on stderr); STUB_LOOKUP_CRASH makes it
-// die of a signal. Its environment's LC_ALL goes to the log too.
+// A stub secret-tool and Secret Service: items are files, secret-tool's
+// argv goes to a log, and store reads the value from stdin as secret-tool
+// does. Presence is the Secret Service's search (stubSearch), answered
+// from the same files: STUB_NO_SERVICE is a reason from
+// noSecretServiceMessages ("no keyring"), or any other text, which is a
+// keyring that fails; STUB_LOOKUP_EXIT and STUB_LOOKUP_CRASH make the
+// search fail outright, STUB_SLOW makes it time out, STUB_LOCKED makes the
+// item locked. secret-tool's environment's LC_ALL goes to the log too.
 func stubSecretTool(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -51,10 +56,41 @@ exit 2
 	t.Setenv("STUB_LOOKUP_EXIT", "")
 	t.Setenv("STUB_LOOKUP_SAYS", "")
 	t.Setenv("STUB_LOOKUP_CRASH", "")
-	saved := lookSecretTool
+	saved, savedSearch := lookSecretTool, secretSearch
 	lookSecretTool = func() (string, error) { return path, nil }
-	t.Cleanup(func() { lookSecretTool = saved })
+	secretSearch = func(name string) (keyringAnswer, error) { return stubSearch(items, name) }
+	t.Cleanup(func() { lookSecretTool, secretSearch = saved, savedSearch })
 	return items, log
+}
+
+// stubSearch answers secretSearch as stubSecretTool describes, and logs
+// the session bus the real search would ask (sessionBusAddress of
+// storeToolEnv) to secret-tool's .env log.
+func stubSearch(items, name string) (keyringAnswer, error) {
+	if f, err := os.OpenFile(filepath.Join(filepath.Dir(items), "secret-tool.log.env"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+		fmt.Fprintf(f, "search BUS=%s\n", sessionBusAddress(storeToolEnv()))
+		f.Close()
+	}
+	if os.Getenv("STUB_SLOW") != "" {
+		time.Sleep(min(toolTimeout, 5*time.Second))
+		return keyringAnswer{}, keyringTimedOut(name)
+	}
+	if why := os.Getenv("STUB_NO_SERVICE"); why != "" {
+		if slices.Contains(noSecretServiceMessages, why) {
+			return keyringAnswer{noService: why}, nil
+		}
+		return keyringAnswer{}, keyringFailed(name, why)
+	}
+	if os.Getenv("STUB_LOOKUP_EXIT") != "" || os.Getenv("STUB_LOOKUP_CRASH") != "" || os.Getenv("STUB_SEARCH_FAIL") != "" {
+		return keyringAnswer{}, keyringFailed(name, "the Secret Service could not search: failed")
+	}
+	if os.Getenv("STUB_LOCKED") != "" {
+		return keyringAnswer{locked: true}, nil
+	}
+	if !fileExists(filepath.Join(items, name)) {
+		return keyringAnswer{}, nil
+	}
+	return keyringAnswer{unlocked: true}, nil
 }
 
 func TestSecretServiceStoreKeepsTheValueOffArgv(t *testing.T) {
@@ -98,10 +134,8 @@ func TestNoSecretToolUsesTheFileStore(t *testing.T) {
 	}
 }
 
-// lookup exits 1 both for a missing item and for no reachable Secret
-// Service (libsecret 0.21, checked on a host with secret-tool and no
-// keyring daemon): an empty stderr is "not there", an error on stderr is a
-// store that cannot answer, named with its reason and the fix.
+// A missing item is "not there"; no reachable Secret Service, or one that
+// fails, is a store that cannot answer, named with its reason and the fix.
 func TestSecretServiceUnreachableIsNotNotStored(t *testing.T) {
 	stubSecretTool(t)
 	tool, _ := lookSecretTool()
@@ -109,13 +143,12 @@ func TestSecretServiceUnreachableIsNotNotStored(t *testing.T) {
 	if ok, err := st.exists("tok"); ok || err != nil {
 		t.Fatalf("a missing item: %v %v", ok, err)
 	}
-	// The two errors seen on a real host (a session bus with no provider;
-	// no bus at all) say no Secret Service can be reached; any other
-	// message is one that cannot answer. Neither is "not stored".
+	// No bus, or no Secret Service on it, says none can be reached; any
+	// other failure is one that cannot answer. Neither is "not stored".
 	for reason, says := range map[string]string{
-		"The name org.freedesktop.secrets was not provided by any .service files": "no Secret Service can be reached",
-		"Cannot autolaunch D-Bus without X11 $DISPLAY":                            "no Secret Service can be reached",
-		"some error a later libsecret prints":                                     "could not answer",
+		noServiceOnTheBus:                        "no Secret Service can be reached",
+		noSessionBus:                             "no Secret Service can be reached",
+		"some error a later Secret Service says": "could not answer",
 	} {
 		t.Setenv("STUB_NO_SERVICE", reason)
 		ok, err := st.exists("tok")
@@ -139,7 +172,7 @@ func TestSecretServiceUnreachableIsNotNotStored(t *testing.T) {
 func TestUnreachableSecretServiceFallsBackToTheFile(t *testing.T) {
 	stubSecretTool(t) // sets a data home of its own: replaced below
 	dir := fileStoreHome(t)
-	t.Setenv("STUB_NO_SERVICE", "Cannot autolaunch D-Bus without X11 $DISPLAY")
+	t.Setenv("STUB_NO_SERVICE", noSessionBus)
 	st, err := osDefaultSecretStore()
 	if err != nil {
 		t.Fatal(err)
@@ -155,10 +188,8 @@ func TestUnreachableSecretServiceFallsBackToTheFile(t *testing.T) {
 	}
 }
 
-// A locked keyring answers lookup as a missing item does, also when its
-// unlock prompt was dismissed, and secret-tool store would then replace
-// the item once unlocked. search lists a locked item without unlocking it
-// (libsecret 0.21, checked against GNOME Keyring), so a locked item is a
+// The Secret Service's search lists a locked item without unlocking it, and
+// secret-tool store would replace it once unlocked: a locked item is a
 // store that cannot answer, and --store never runs over it.
 func TestSecretServiceLockedItemIsNotNotStored(t *testing.T) {
 	_, log := stubSecretTool(t)
@@ -217,20 +248,29 @@ func TestSecretServiceTimeoutNeverFallsBackToTheFile(t *testing.T) {
 	}
 }
 
-// What cpb's own process asks (target and where, for the prompt and the
-// play report) is lookup alone, with its output going nowhere: never
-// search, which prints the values of unlocked matches.
-func TestTargetAndWhereNeverSearch(t *testing.T) {
-	_, log := stubSecretTool(t)
+// A presence check runs no secret-tool at all: no lookup, which unlocks a
+// locked item through the desktop's prompter, and no search, which prints
+// the values of unlocked matches. Only a read and a store run it.
+func TestPresenceRunsNoSecretTool(t *testing.T) {
+	items, log := stubSecretTool(t)
 	fileStoreHome(t)
 	st, _ := osDefaultSecretStore()
+	if err := os.WriteFile(filepath.Join(items, "tok"), []byte("v"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, locked := range []string{"", "1"} {
 		t.Setenv("STUB_LOCKED", locked)
 		st.target("tok")
 		st.where("tok")
+		st.exists("tok")
+		st.readyToStore("tok")
+		ok, err := secretServiceStore{tool: "unused"}.exists("tok")
+		if locked == "" && (!ok || err != nil) || locked != "" && (ok || err == nil || !strings.Contains(err.Error(), "locked")) {
+			t.Fatalf("locked=%q: %v %v", locked, ok, err)
+		}
 	}
-	if l := readLog(t, log); !strings.Contains(l, "lookup") || strings.Contains(l, "search") {
-		t.Fatalf("secret-tool calls: %q", l)
+	if l := readLog(t, log); l != "" {
+		t.Fatalf("secret-tool ran for a presence check: %q", l)
 	}
 }
 
@@ -278,18 +318,12 @@ func TestSecretServiceLimit(t *testing.T) {
 	}
 }
 
-// A search that fails is a store that cannot answer, never "not stored";
-// and search runs without --unlock (which would prompt) or --all.
-func TestSecretServiceSearchIsCheckedAndPlain(t *testing.T) {
-	_, log := stubSecretTool(t)
+// A search that fails is a store that cannot answer, never "not stored".
+func TestSecretServiceSearchFailureIsChecked(t *testing.T) {
+	stubSecretTool(t)
 	st, _ := osDefaultSecretStore()
 	if ok, err := st.exists("tok"); ok || err != nil {
 		t.Fatalf("a missing item: %v %v", ok, err)
-	}
-	for _, line := range strings.Split(readLog(t, log), "\n") {
-		if strings.HasPrefix(line, "search") && line != "search service cpb name tok" {
-			t.Fatalf("the search: %q", line)
-		}
 	}
 	t.Setenv("STUB_SEARCH_FAIL", "1")
 	if ok, err := st.exists("tok"); ok || err == nil {
