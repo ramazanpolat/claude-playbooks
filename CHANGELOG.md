@@ -46,6 +46,15 @@
   bus, or no Secret Service on it; anything else is a store that cannot
   answer (exit 5), as before.
 
+- **A linked playbook finds its macOS Keychain login.** Claude Code names a
+  config directory's Keychain items by its `CLAUDE_CONFIG_DIR` string as
+  given, without resolving a link. cpb launched a playbook linked into a
+  root (`CREATE PLAYBOOK <name> LINK <dir>`) as `<root>/<name>`, so it never
+  saw a login made where the directory lives, and the reverse. It is now
+  launched as the directory its link names, so every root that links one
+  directory finds one login. A login held only under the link's own path,
+  from launches through the link before, is kept and still used.
+
 - **Ctrl-C or SIGTERM during `cpb update` removes the staged source.** Up
   to the moment the update starts writing the install, and at any point of
   a dry run, an interrupt removes the staging folder, says nothing was
