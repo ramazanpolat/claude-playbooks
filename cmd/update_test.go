@@ -780,7 +780,8 @@ func TestGitHead(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	// packed-refs over its cap is not read.
+	// packed-refs is read a line at a time, whatever its size; a line
+	// longer than any ref line is "cannot tell".
 	dir := filepath.Join(t.TempDir(), ".git")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -788,12 +789,19 @@ func TestGitHead(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	big := strings.Repeat("# padding\n", gitPackedRefsMax/10+1) + a + " refs/heads/main\n"
+	big := strings.Repeat("# padding\n", (9<<20)/10) + a + " refs/heads/main\n"
 	if err := os.WriteFile(filepath.Join(dir, "packed-refs"), []byte(big), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if got := gitHead(dir); got != a {
+		t.Errorf("packed-refs of 9 MiB: %q, want %q", got, a)
+	}
+	long := "# " + strings.Repeat("x", gitRefLineMax) + "\n" + a + " refs/heads/main\n"
+	if err := os.WriteFile(filepath.Join(dir, "packed-refs"), []byte(long), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if got := gitHead(dir); got != "" {
-		t.Errorf("packed-refs over its cap: %q", got)
+		t.Errorf("a packed-refs line over %d bytes: %q", gitRefLineMax, got)
 	}
 }
 
