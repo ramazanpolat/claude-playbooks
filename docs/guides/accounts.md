@@ -170,10 +170,15 @@ gives the playbook a login of its own and a list:
 
 ```sql
 -- install.cpb
-CREATE PLAYBOOK IF NOT EXISTS work FROM 'https://example.com/org/playbook.git'
+CREATE OR ALTER PLAYBOOK work FROM 'https://example.com/org/playbook.git'
   SET launcher = 'work', login = 'isolated'
   USE ACCOUNT machine;
 ```
+
+`CREATE OR ALTER` matters for a person who installed the playbook before
+it had a list: on a playbook that exists it applies the login and the list
+as `ALTER` would, and applied again it changes nothing. `IF NOT EXISTS`
+would leave that install as it was, with no list.
 
 With `login = 'isolated'`, `machine` is the playbook's own login: the one
 the person makes with `/login` inside it, with the organization's account.

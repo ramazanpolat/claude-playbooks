@@ -58,3 +58,33 @@ func TestFailoverStaysOnThePlaybooksOwnAccounts(t *testing.T) {
 		})
 	}
 }
+
+// The organization's install recipe uses CREATE OR ALTER, so a playbook the
+// person installed before it had a list gets the login and the list when
+// the recipe is applied, and applied again the recipe changes nothing. IF
+// NOT EXISTS would have left that playbook as it was.
+func TestOrganizationRecipeRestrictsAnInstalledPlaybook(t *testing.T) {
+	root := sandboxDefaultRoot(t)
+	t.Setenv("CPB_LAUNCHER_RECEIPT", filepath.Join(t.TempDir(), "launchers"))
+	mustStmt(t, "CREATE PLAYBOOK work SET launcher = ''")
+
+	skip := writePlaybookFile(t, "CREATE PLAYBOOK IF NOT EXISTS work SET launcher = '', login = 'isolated' USE ACCOUNT machine;\n")
+	if out, err := apply(t, skip); err != nil || !strings.Contains(out, "0 created, 0 changed, 1 unchanged") {
+		t.Fatalf("IF NOT EXISTS: %v\n%s", err, out)
+	}
+	if got := readEnv(t, filepath.Join(root, "work")); got != nil && len(got.Accounts) > 0 {
+		t.Fatalf("IF NOT EXISTS wrote a list: %+v", got)
+	}
+
+	recipe := writePlaybookFile(t, "CREATE OR ALTER PLAYBOOK work SET launcher = '', login = 'isolated' USE ACCOUNT machine;\n")
+	if out, err := apply(t, recipe); err != nil || !strings.Contains(out, "0 created, 1 changed") {
+		t.Fatalf("recipe: %v\n%s", err, out)
+	}
+	m, err := manifest.Read(filepath.Join(root, "work"))
+	if err != nil || m == nil || !m.IsolatedLogin || m.Env == nil || strings.Join(m.Env.Accounts, ",") != "machine" {
+		t.Fatalf("after the recipe: %v %+v", err, m)
+	}
+	if out, err := apply(t, recipe); err != nil || !strings.Contains(out, "0 created, 0 changed, 1 unchanged") {
+		t.Fatalf("recipe again: %v\n%s", err, out)
+	}
+}
