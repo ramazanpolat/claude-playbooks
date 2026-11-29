@@ -1178,6 +1178,17 @@ agree:
 - A playbook with no list may run on any account whose `access` is `'any'`.
 - An account with `access = 'listed'` runs only for a playbook that lists
   it, and cannot be the `DEFAULTS` account.
+- An organization's playbook stays on the organization's accounts this
+  way: its install recipe (applied with `cpb APPLY`) is a
+  `CREATE OR ALTER PLAYBOOK` that sets `login = 'isolated'` and
+  `USE ACCOUNT machine` (the playbook's own login) or names the
+  organization's accounts; on a playbook installed earlier it applies both
+  (`IF NOT EXISTS` would leave that playbook unchanged). `--account` with any other, on a
+  launcher, `cpb run` or `cpb ask`, is refused; a `DEFAULTS` account is not
+  used; failover moves a session only to an account the list names and
+  leaves it where it is when none is left (*Account failover*); `cpb update`
+  keeps the list; `SHOW CREATE PLAYBOOK` writes it. The person who owns the
+  machine can still change the list or the accounts it names.
 - Only you set a playbook's list. `CREATE … FROM` ignores a source
   manifest's `[env]` block, its `accounts` list with it (one stderr line),
   `cpb update` keeps the installed list, `cpb play` refuses a recipe that

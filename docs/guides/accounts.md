@@ -162,6 +162,46 @@ is refused (play it on your own with `cpb play --account <account>`).
 `listed` one, keep the recipe, then list the account on the kept playbook
 (`ALTER PLAYBOOK <name> USE ACCOUNT <account>`).
 
+### An organization's playbook: only its own accounts
+
+An organization that hands out a playbook can keep it on the organization's
+accounts. Its install recipe, which each person applies with `cpb APPLY`,
+gives the playbook a login of its own and a list:
+
+```sql
+-- install.cpb
+CREATE OR ALTER PLAYBOOK work FROM 'https://example.com/org/playbook.git'
+  SET launcher = 'work', login = 'isolated'
+  USE ACCOUNT machine;
+```
+
+`CREATE OR ALTER` matters for a person who installed the playbook before
+it had a list: on a playbook that exists it applies the login and the list
+as `ALTER` would, and applied again it changes nothing. `IF NOT EXISTS`
+would leave that install as it was, with no list.
+
+With `login = 'isolated'`, `machine` is the playbook's own login: the one
+the person makes with `/login` inside it, with the organization's account.
+To use stored accounts instead, list them by name
+(`USE ACCOUNT org-main, org-spare`); the first is the default.
+
+From then on the playbook runs on nothing else:
+
+- `--account <other>` on the launcher, `cpb run` or `cpb ask` is refused,
+  naming the list;
+- a `DEFAULTS` account is not used: the playbook's first account is;
+- failover moves a session only to an account the playbook lists, and stays
+  where it is when none of them is left, whatever `failover_accounts` holds;
+- a route stated in an env set or in launch flags is refused beside the
+  list;
+- `cpb update` keeps the list, and a played recipe cannot change it;
+- `SHOW CREATE PLAYBOOK work` writes it (`USE ACCOUNT machine`).
+
+What it does not do: the list names accounts on this machine, and the
+person who owns the machine can change their own playbook's list, or what
+an account it names points to. It keeps the organization's playbook off the
+person's other accounts by mistake, not against the person.
+
 ## A route stated in one place
 
 A playbook that names no account can still say where its requests go in one
