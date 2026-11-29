@@ -18,7 +18,26 @@
   playbook leaves files out with `claudeMdExcludes` in its `settings.json`;
   cpb keeps the entries it did not write.
 
+### Changed
+
+- **`cpb update --dry-run` compares without copying the source.** It walks
+  the staged source as the update copies it, the same walk, so it no longer
+  writes a second copy into the temp folder: about half the temp space and
+  less time. It holds the registry lock until the comparison ends, so an
+  update of the same playbook cannot change the install while it compares.
+  When the files cannot be compared it still says `replaces:  not known`,
+  and now exits 3, so a script can tell it from an answer.
+- **A git source's `packed-refs` is read a line at a time**, whatever its
+  size: a clone whose `packed-refs` is over 8 MiB no longer shows `.git/`
+  as changed at the same commit.
+
 ### Fixed
+
+- **Ctrl-C or SIGTERM during `cpb update` removes the staged source.** Up
+  to the moment the update starts writing the install, and at any point of
+  a dry run, an interrupt removes the staging folder, says nothing was
+  changed, and exits 130 or 143. It used to leave the folder in the temp
+  folder.
 
 - **Table widths come from the Unicode data.** A table on a terminal used to
   measure some double-width characters as one cell (U+2329, U+232A,
