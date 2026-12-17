@@ -1,0 +1,5 @@
+#!/bin/sh
+# A stand-in for claude: it records the launch's arguments, one per line,
+# and the slot names in its environment. No network, no model.
+printf '%s\n' "$@" > "$HOME/args.out"
+env | grep '^ANTHROPIC_DEFAULT_' | sort > "$HOME/slots.out"

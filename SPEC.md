@@ -138,10 +138,14 @@ write      := CREATE ENV [IF NOT EXISTS] <name> [env-clause ...]
             | ALTER  PLAYBOOK [<name>] pb-clause ...   no name: a recipe, see "Targets"
             | DROP   PLAYBOOK [IF EXISTS] <name> [--yes]
             | ALTER  DEFAULTS defaults-clause ...
-            | CREATE [OR REPLACE] ACCOUNT [IF NOT EXISTS] <name> SET account-pair, ... [AS PLAINTEXT]
-            | ALTER  ACCOUNT <name> { SET account-pair, ... [AS PLAINTEXT] | RESET <key>, ... } ...
+            | CREATE [OR REPLACE] ACCOUNT [IF NOT EXISTS] <name> SET account-pair, ... [AS PLAINTEXT] [ADD MODEL ...]
+            | ALTER  ACCOUNT <name> { SET account-pair, ... [AS PLAINTEXT] | RESET <key>, ...
+                                    | ADD MODEL '<id>' [LABEL '<text>'] [DESCRIPTION '<text>'] [BEHAVES AS '<id>']
+                                    | DROP MODEL '<id>' } ...
             | DROP   ACCOUNT [IF EXISTS] <name>
-                                           see "CREATE / ALTER / DROP ACCOUNT"
+                                           see "CREATE / ALTER / DROP ACCOUNT"; an account's ADD MODEL rows
+                                           show on every launch on it, and name its slots (model_picker.mode
+                                           is an account key too); see "Account model rows"
 
 origin     := FROM <source> [BRANCH <ref>] [SUBDIR <dir>]   install from a source
             | LINK <dir>                                    develop in place
@@ -1047,7 +1051,12 @@ SHOW ACCOUNTS;  SHOW ACCOUNT glm;  DROP ACCOUNT glm;
 | `claude_login_trusted` | `true` lets a Claude credential (`claude_login`, `claude_token`) reach a `gateway` address, a gateway you trust that forwards to Anthropic; `https` only. Default `false`. |
 | `model`, `opus_model`, `sonnet_model`, `haiku_model`, `fable_model` | The provider's model names: the default model of a new session (`ANTHROPIC_DEFAULT_MODEL`), and what the `opus`, `sonnet`, `haiku` and `fable` aliases resolve to. |
 | `header.<Name>` | An extra request header (since v4.3.0), by reference only: `header.<Name> FROM '<ref>'`, for a gateway behind an access proxy that asks for headers of its own. At most 8, on an `anthropic` or `gateway` account. A name is letters, digits and dashes, and one name per account in any case; `Authorization`, `Proxy-Authorization`, `X-Api-Key`, `anthropic-*`, `Host`, `Content-Length`, `Content-Type`, `Transfer-Encoding` and `Connection` are refused (the credential's, Anthropic's API's, or the request's own). See *Headers at launch*. |
+| `model_picker.mode` | `'only'` hides Claude Code's built-in `/model` rows on a launch whose playbook states no mode of its own; `'append'` (the default) adds the account's rows after them (since v4.10.0, *Account model rows*). |
 | `description` | Free text. |
+
+An account also keeps **model picker rows** (since v4.10.0): `ADD MODEL` and
+`DROP MODEL`, as a playbook's, offered on every launch on the account, and
+naming the slot whose model they are (*Account model rows*).
 
 Which credentials a provider takes:
 
@@ -1060,12 +1069,14 @@ Which credentials a provider takes:
 ### Statements
 
 ```
-write += CREATE ACCOUNT [IF NOT EXISTS] <name> SET account-pair, ... [AS PLAINTEXT]
-       | CREATE OR REPLACE ACCOUNT <name> SET account-pair, ... [AS PLAINTEXT]
+write += CREATE ACCOUNT [IF NOT EXISTS] <name> SET account-pair, ... [AS PLAINTEXT] [ADD MODEL ...]
+       | CREATE OR REPLACE ACCOUNT <name> SET account-pair, ... [AS PLAINTEXT] [ADD MODEL ...]
        | ALTER  ACCOUNT <name> account-clause ...
        | DROP   ACCOUNT [IF EXISTS] <name>
 account-clause := SET account-pair, ... [AS PLAINTEXT]
                | RESET <key>, ...            back to the default (no value, 'any', false)
+               | ADD MODEL '<id>' [LABEL '<text>'] [DESCRIPTION '<text>'] [BEHAVES AS '<id>']
+               | DROP MODEL '<id>'           ALTER only
 account-pair   := <key> = <value>
                | <credential> FROM '<ref>'    auth_token, api_key, claude_token
                | header.<Name> FROM '<ref>'   a request header; RESET header.<Name> removes it
@@ -1082,7 +1093,7 @@ read          += SHOW ACCOUNTS [--json] | SHOW ACCOUNT <name> [--json] | SHOW CR
 - **Whole records.** `CREATE` needs `provider` and a credential. A new
   credential replaces the old one (`SET api_key FROM …` on an account that
   had `auth_token`). `RESET` takes `base_url`, `identity`, `access`,
-  `claude_login_trusted`, the model keys and `description`, never
+  `claude_login_trusted`, the model keys, `model_picker.mode` and `description`, never
   `provider` or the credential.
 - **Moving an account moves its credential.** `ALTER ACCOUNT … SET` of
   `provider` or `base_url` is refused unless the same statement states the
@@ -1222,6 +1233,12 @@ with, then sets exactly what the account renders. The reserved variables:
   `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`,
   `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_DEFAULT_FABLE_MODEL`,
   `ANTHROPIC_SMALL_FAST_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL`.
+
+The slots' names, `ANTHROPIC_DEFAULT_<TIER>_MODEL_NAME` and
+`ANTHROPIC_DEFAULT_<TIER>_MODEL_DESCRIPTION`, are not reserved. Since v4.10.0
+an account sets them from its model picker row for the slot's model, when it
+has one (*Account model rows*); otherwise they come from the layers, as
+before.
 
 A cloud's own credential chain (`AWS_*`, `GOOGLE_APPLICATION_CREDENTIALS`,
 the Vertex project and region) is not reserved: Claude Code reads it only
@@ -2239,10 +2256,10 @@ ALTER DEFAULTS
   - DEFAULTS has no model rows;
   - the playbook has `model_picker_defaults = 'excluded'` (*Playbook properties*), read from the manifest that governs the config directory;
   - the launch does not go to Anthropic's own API: the account's provider is not `anthropic`, or the route it renders sends requests anywhere but `https://api.anthropic.com` (the route `EXPLAIN PLAYBOOK` reports). A gateway, a router, Bedrock, Vertex and Foundry get none. An env set that reaches Anthropic's API, with no base URL or with that one, does;
-  - the playbook's own picker is mode `only` (`replaceBuiltInOptions: true`): it shows exactly its own rows;
+  - the picker is mode `only` (`replaceBuiltInOptions: true`): the playbook's own, or its account's when the playbook states no mode (*Account model rows*). It shows exactly its rows;
   - `claude`'s own arguments carry `--settings`. Claude Code takes one `--settings`, and the launch's stays the launch's;
   - the playbook's `settings.json` cannot be read, or its `modelPicker` is not an object;
-  - the playbook's own picker already has every DEFAULTS row.
+  - the playbook's own picker, with its account's rows, already has every DEFAULTS row.
 
   Anything cpb cannot read is a skip, never a refusal.
 - **One `--settings`.** An account that authenticates with a helper already makes the launch pass `{"apiKeyHelper": …}`. The picker goes into that same object.
@@ -2257,6 +2274,39 @@ ALTER DEFAULTS
   - `SHOW CREATE ALL` writes the rows as `ADD MODEL` clauses of `ALTER DEFAULTS`.
   - `SELECT`'s `DEFAULTS` has a `model_picker` column.
   - `EXPLAIN PLAYBOOK` prints `Model picker at launch: adds <models> from DEFAULTS`, or `adds nothing (<why>)`, whenever DEFAULTS has rows. Its `--json` has `"model_picker_at_launch": null | {"added": [<model>, ...], "skipped": null | "<why>"}`. The launch and EXPLAIN make the decision with the same function.
+
+#### Account model rows: offered on every launch on the account
+
+Since v4.10.0 an account keeps model picker rows of its own: the models its
+provider serves, under the names the provider gives them. Every launch on the
+account offers them, whichever playbook runs and however the account was
+chosen (`--account`, the playbook's `USE ACCOUNT` list, `DEFAULTS`):
+
+```
+ALTER ACCOUNT open-models
+  ADD MODEL 'kimi-k3' LABEL 'Kimi K3' DESCRIPTION 'Open weights, long context'
+  ADD MODEL 'deepseek-v4-pro' LABEL 'DeepSeek V4 Pro'
+  ADD MODEL 'glm-5.3' LABEL 'GLM 5.3' BEHAVES AS 'claude-sonnet-5-5'
+  SET model_picker.mode = 'only';
+```
+
+- **The clauses are the playbook's.** `ADD MODEL '<id>' [LABEL '<text>'] [DESCRIPTION '<text>'] [BEHAVES AS '<id>']` and `DROP MODEL '<id>'` inside `CREATE ACCOUNT` (`ADD MODEL` only: a `CREATE` states the account whole) and `ALTER ACCOUNT`. A row is keyed by its model id, `ADD` changes a row in place (a field left out keeps what the row has), and `DROP` of a row that is not there is refused. `CREATE OR REPLACE ACCOUNT` replaces the rows with the ones it states.
+- **The mode** is an account key: `SET model_picker.mode = 'only' | 'append'`, `RESET model_picker.mode`. `'append'` is the default, so the account keeps `'only'` or nothing.
+- **Storage.** In the account's file: `[model_picker]` with `mode = "only"`, then one `[[model_picker.options]]` table per row (`model`, `label`, `description`, `behaves_as`), in order. A file holding rows is refused by a cpb older than v4.10.0 (an unknown key).
+- **Applied at launch, never written.** The launch passes one `--settings` (*DEFAULTS model rows*), whose `modelPicker` holds:
+  - the playbook's own `settings.json` picker, unchanged;
+  - then each row of the account whose model id no row before it has;
+  - then the DEFAULTS rows, as above, whose model id no row before them has.
+
+  The first row that names a model id wins, so a playbook's own row for a model keeps its label over the account's.
+- **The mode at launch** is the playbook's own when its picker states one (`replaceBuiltInOptions`, true or false). When it states none, the account's mode `'only'` decides: the launch passes `replaceBuiltInOptions: true`, and the DEFAULTS rows stay out.
+- **A playbook's mode `'only'` keeps the account's rows.** `'only'` hides Claude Code's built-in rows and the DEFAULTS rows. The account's rows are the route's own models, the ones its requests can reach, so they are always offered.
+- **The slots get their names.** For each of `opus_model`, `sonnet_model`, `haiku_model` and `fable_model` whose model has a row on the account, the launch sets `ANTHROPIC_DEFAULT_<TIER>_MODEL_NAME` from the row's label and `ANTHROPIC_DEFAULT_<TIER>_MODEL_DESCRIPTION` from its description, each only when the row has it. The `/model` picker then shows the slot as `Kimi K3`, not as the model id with a generic "Custom Opus model" line, and folds the row for that model into the slot's row (Claude Code 2.1.352). These variables are not reserved (*Derived at launch*): a layer may still set them, and the account's value, in the last layer, wins where the account has a row.
+- **Skipped.** The launch offers none of the account's rows when `claude`'s own arguments carry `--settings`, or when the playbook's `settings.json` or its `modelPicker` cannot be read. The slot names are set either way. A launch forwarded to another host is that host's `cpb`'s, with that host's accounts.
+- **Reads.**
+  - `SHOW ACCOUNT` prints a `Model picker:` line, and its `Models:` line names a slot whose model has a labelled row: `opus_model = kimi-k3 (Kimi K3)`. `SHOW ACCOUNT --json` and each record of `SHOW ACCOUNTS --json` have `"model_picker": null | {"mode": "only" | "append", "options": [{"model", "label", "description", "behaves_as"}]}`.
+  - `SHOW CREATE ACCOUNT` (and `SHOW CREATE ALL`) writes the mode as `model_picker.mode = 'only'` in the `SET` list and each row as an `ADD MODEL` clause of the `CREATE OR REPLACE ACCOUNT`. `APPLY` of that statement changes nothing.
+  - `EXPLAIN PLAYBOOK` prints `Model picker at launch: adds <models> from account <name>`, with `; mode 'only' from account <name>` when the account's mode decides, or `adds nothing from account <name> (<why>)`, whenever the account its launch runs on has rows or a mode. A list of more than eight models is shown as a count with the first eight. Its `--json` has `"account_model_picker_at_launch": null | {"account": "<name>", "added": [<model>, ...], "mode": null | "only", "mode_applied": true | false, "skipped": null | "<why>"}`.
 
 #### Pinned model ids
 
@@ -2462,7 +2512,9 @@ Never a credential: a reference is shown, a literal only as `(plaintext)`.
 (or `(none)`), `Credential:` (`<kind> from <ref>`, `<kind> (plaintext)`,
 `helper <command>`, or the kind alone: `claude_login`, `cloud`, `none`),
 `Access:` (`any` or `listed`), `Claude login trusted:` (`true`/`false`),
-`Models:` (`<key> = <model>`, comma-separated, or `(none)`), `Used by:`, and
+`Models:` (`<key> = <model>`, comma-separated, or `(none)`; a slot whose model
+has a labelled picker row adds the label, `opus_model = kimi-k3 (Kimi K3)`),
+`Model picker:` (`<mode>: <model> (<label>), ...`, or `(none)`), `Used by:`, and
 `Default:` (yes/no). `--json`:
 
 ```
@@ -2477,7 +2529,10 @@ Never a credential: a reference is shown, a literal only as `(plaintext)`.
 `helper`, `claude_login`, `cloud`, `none`); `auth_ref` is its reference or
 null; `auth_plaintext` is true for a value stored `AS PLAINTEXT` (never
 printed); `helper` is the command or null; `models` holds only the model keys
-that are set; `used_by` lists the playbooks whose `USE ACCOUNT` names it, in
+that are set; `model_picker` is null, or the account's rows and mode as
+`SHOW PLAYBOOK --json` gives a playbook's (`{"mode": "only" | "append",
+"options": [{"model", "label", "description", "behaves_as"}]}`, since
+v4.10.0); `used_by` lists the playbooks whose `USE ACCOUNT` names it, in
 name order; `default` is true for the `DEFAULTS` account. An unknown name
 refuses (exit 1).
 
@@ -2498,6 +2553,8 @@ read is left out of `used_by` and named on stderr, as for `SHOW ENVS`.
  "secret_helper": {"command": "...", "from": "setting"} | null,
  ...,
  "model_picker_at_launch": null | {"added": ["opus", ...], "skipped": null | "<why>"},
+ "account_model_picker_at_launch": null | {"account": "open-models", "added": ["kimi-k3", ...],
+                                           "mode": null | "only", "mode_applied": false, "skipped": null | "<why>"},
  "route": {"base_url": "http://localhost:8080/v1" | null, "host": "localhost:8080" | null,
            "models": {"default": "glm-5.3", "opus": "glm-5.3-pro"},
            "auth": "none" | "token-set" | "key-helper" | "oauth-login" | "unknown",
@@ -2515,6 +2572,16 @@ own picker, or, with `added` empty, why it adds none. It is null when
 DEFAULTS has no model rows. The human form prints it as one line,
 `Model picker at launch: adds <models> from DEFAULTS` or `Model picker at
 launch: adds nothing (<why>)`, and nothing when DEFAULTS has no rows.
+
+**`account_model_picker_at_launch`** (v4.10.0) is what that launch does with
+the model picker of the account it runs on (*Account model rows*): the
+account's name, the models it adds after the playbook's own rows, its mode
+(`"only"`, or null when it states none) and whether that mode decides the
+picker (`mode_applied`: false when the playbook states a mode of its own), or
+why it adds nothing. It is null when the account has no rows and no mode, and
+when the launch runs on no stored account. The human form prints one line
+before the DEFAULTS one, `Model picker at launch: adds <models> from account
+<name>`, and nothing when the account has none.
 
 **`route`** (v4.0.0) says where a launch from this environment sends its
 requests and how it authenticates. It carries non-secret values and states

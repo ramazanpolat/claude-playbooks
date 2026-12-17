@@ -66,6 +66,41 @@ account (`base_url`, `provider`) removes every header the same statement
 does not set again. A sandboxed launch with headers is refused, as for any
 reference.
 
+### The provider's models in `/model`
+
+A gateway account names its models in the slots (`opus_model`,
+`sonnet_model`, …), and Claude Code shows each slot as the model id with a
+line such as "Custom Opus model". The provider's other models are not in the
+menu at all. Give the account rows of its own, as a playbook's picker takes
+them:
+
+```bash
+cpb "ALTER ACCOUNT open
+  ADD MODEL 'kimi-k3' LABEL 'Kimi K3' DESCRIPTION 'Open weights, long context'
+  ADD MODEL 'deepseek-v4-pro' LABEL 'DeepSeek V4 Pro'
+  ADD MODEL 'glm-5.3' LABEL 'GLM 5.3'"
+cpb ALTER ACCOUNT open SET model_picker.mode = 'only'   # hide Claude Code's built-in rows
+cpb ALTER ACCOUNT open DROP MODEL 'glm-5.3'
+```
+
+Every launch on the account offers the rows, whichever playbook runs and
+however the account was chosen: `cpb run --account open sre` shows them as
+well as the playbook's own rows. A slot whose model has a row takes its label:
+with `opus_model = 'kimi-k3'` the menu shows "Kimi K3", not `kimi-k3`.
+
+- The playbook's own rows come first, then the account's, then the
+  [DEFAULTS rows](new-model.md) (those only on Anthropic's own API). A model
+  id appears once: the first row that names it wins.
+- A playbook's `model_picker.mode = 'only'` still shows the account's rows:
+  they are the models its requests can reach. The account's own mode
+  `'only'` applies when the playbook states no mode.
+- `SHOW ACCOUNT open` lists the rows and the slot labels, `SHOW CREATE
+  ACCOUNT open` writes them back as `ADD MODEL` clauses, and `EXPLAIN PLAYBOOK
+  <playbook>` says what its launch adds. Nothing is written into a playbook.
+
+Example [`31-account-model-picker`](../../examples/31-account-model-picker/)
+walks through it.
+
 ## Run a playbook on it
 
 ```bash

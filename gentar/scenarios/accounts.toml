@@ -280,6 +280,14 @@ echo labels-ok'''
 contains = "labels-ok"
 
 [[verify.commands]]
+# Model picker rows on an account (v4.10.0): every launch on it offers them,
+# and a row for a slot's model names the slot in claude's environment;
+# EXPLAIN says what the launch adds, SHOW CREATE writes the rows back, and a
+# playbook's own launches on another account get neither.
+command = '''cpb "ALTER ACCOUNT router SET opus_model = 'kimi-k3' ADD MODEL 'kimi-k3' LABEL 'Kimi K3' DESCRIPTION 'open weights' ADD MODEL 'glm-5.3' LABEL 'GLM 5.3'" >/dev/null && cpb CREATE PLAYBOOK picked SET launcher = '', login = 'isolated' USE ACCOUNT router, acct-work >/dev/null && rm -f "$HOME/claude-env" && cpb run picked && grep -qx "ANTHROPIC_DEFAULT_OPUS_MODEL=kimi-k3" "$HOME/claude-env" && grep -qx "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Kimi K3" "$HOME/claude-env" && grep -qx "ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION=open weights" "$HOME/claude-env" && cpb EXPLAIN PLAYBOOK picked | grep -qF "Model picker at launch: adds kimi-k3, glm-5.3 from account router" && cpb SHOW CREATE ACCOUNT router | grep -qF "ADD MODEL 'kimi-k3' LABEL 'Kimi K3' DESCRIPTION 'open weights'" && cpb SHOW ACCOUNT router --json | python3 -c 'import json,sys; p=json.load(sys.stdin)["model_picker"]; assert [o["model"] for o in p["options"]]==["kimi-k3","glm-5.3"] and p["mode"]=="append", p' && rm -f "$HOME/claude-env" && cpb run --account acct-work picked && ! grep -q "^ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=" "$HOME/claude-env" && echo account-rows-ok'''
+contains = "account-rows-ok"
+
+[[verify.commands]]
 # After every launch above: no resolved value (secret-<name>) was ever
 # written under the playbooks root.
 command = '! grep -rq "secret-" "$HOME/.claude-playbooks" && echo no-value-on-disk'

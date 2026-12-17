@@ -280,6 +280,11 @@ type explainJSON struct {
 	// rows: the models it adds, or why it adds none; null when DEFAULTS
 	// has none.
 	ModelPickerAtLaunch *launchPickerJSON `json:"model_picker_at_launch"`
+	// AccountModelPickerAtLaunch is what a launch does with its account's
+	// model picker: the rows it adds and whether the account's mode decides
+	// the picker, or why it adds none; null when the account has no rows
+	// and no mode.
+	AccountModelPickerAtLaunch *accountPickerAtLaunchJSON `json:"account_model_picker_at_launch"`
 	// Account is SHOW's, flattened (v4.2.0).
 	auth.Account
 	// Failover is what a launch with no flags does at a usage limit
@@ -891,9 +896,11 @@ func explainPlaybook(playbooksDir, dir string, st *grammar.Stmt) error {
 	if st.JSON {
 		model := launchModel(pb, vars)
 		pv := describePlaybook(pb)
+		picker := explainPicker(pb)
 		return printJSON(explainJSON{Playbook: pb.Name, Vars: vars, SecretHelper: helper, Plugins: plugins, Agent: agent, MCPServers: mcpNames(pb),
 			Tools: pv.Tools, Model: model, Route: launchRoute(pb, origins, model), Login: pv.Login, GlobalInstructions: pv.GlobalInstructions,
-			ModelPickerAtLaunch: launchPickerJSONOf(explainPicker(pb)), Account: pv.Account, Failover: explainFailover(pb),
+			ModelPickerAtLaunch: launchPickerJSONOf(picker), AccountModelPickerAtLaunch: accountPickerJSONOf(picker),
+			Account: pv.Account, Failover: explainFailover(pb),
 			UsageAtLaunch: usageAtLaunchOf(explainUsage(pb)), LabelVars: explainLabelVars(pb)})
 	}
 	if len(vars) == 0 {
@@ -935,33 +942,45 @@ func explainPlaybook(playbooksDir, dir string, st *grammar.Stmt) error {
 	return nil
 }
 
-// explainPicker is what a launch of pb, with no flags, does with the
-// DEFAULTS model rows: the launch's own decision (launchPicker).
+// explainPicker is what a launch of pb, with no flags, does with the model
+// rows of its account and of DEFAULTS: the launch's own decision
+// (launchPicker).
 func explainPicker(pb *playbook.Playbook) pickerAtLaunch {
 	root := config.ResolvePlaybooksDir()
-	if rows, err := defaultsPickerRows(root); err == nil && len(rows) == 0 {
-		return pickerAtLaunch{none: true}
-	}
+	rows, rerr := defaultsPickerRows(root)
+	noDefaults := rerr == nil && len(rows) == 0
 	// A launch the manifest sends to another host is that host's cpb's,
-	// which applies its own DEFAULTS (runRun forwards it before anything
-	// here would run).
+	// which applies its own DEFAULTS and accounts (runRun forwards it before
+	// anything here would run).
 	if m := pb.Manifest; m != nil && m.Sandbox != nil && m.Sandbox.Always {
 		if host := sandboxHost(m.Sandbox, &sandboxOpts{}); host != "" {
-			return pickerAtLaunch{skip: pickerSkipRemote}
+			return pickerAtLaunch{none: noDefaults, skip: skipUnless(noDefaults, pickerSkipRemote), acct: accountPickerAtLaunch{none: true}}
 		}
 	}
 	wd, _ := os.Getwd()
 	acct, err := planAccount(pb.Path, pb.Name, nil, wd, nil)
 	if err != nil {
-		return pickerAtLaunch{skip: "the launch would be refused"}
+		return pickerAtLaunch{none: noDefaults, skip: skipUnless(noDefaults, "the launch would be refused"), acct: accountPickerAtLaunch{none: true}}
 	}
 	return launchPicker(root, pb.Path, acct.sel, acct.rendered, nil)
 }
 
-// printLaunchPicker prints EXPLAIN's line for the DEFAULTS model rows, when
-// DEFAULTS has any.
+// skipUnless is why, unless there is nothing to skip.
+func skipUnless(nothing bool, why string) string {
+	if nothing {
+		return ""
+	}
+	return why
+}
+
+// printLaunchPicker prints EXPLAIN's lines for the model rows of the
+// launch's account and of DEFAULTS, for each that has any.
 func printLaunchPicker(pb *playbook.Playbook) {
-	if line := launchPickerLine(explainPicker(pb)); line != "" {
+	p := explainPicker(pb)
+	if line := accountPickerLine(p); line != "" {
+		fmt.Println(line)
+	}
+	if line := launchPickerLine(p); line != "" {
 		fmt.Println(line)
 	}
 	fmt.Println(explainFailoverLine(explainFailover(pb)))

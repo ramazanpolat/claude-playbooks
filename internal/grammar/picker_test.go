@@ -124,3 +124,53 @@ func TestModelPickerDefaultsProperty(t *testing.T) {
 		t.Errorf("a value outside the list: %v", err)
 	}
 }
+
+// An account's rows: ADD MODEL and DROP MODEL inside CREATE and ALTER
+// ACCOUNT, beside its SET list, and model_picker.mode as one of its keys.
+// A statement renders back to the same clauses.
+func TestParseAccountModelPicker(t *testing.T) {
+	st, err := ParseLine("ALTER ACCOUNT open SET model_picker.mode = 'only', opus_model = 'kimi-k3' " +
+		"ADD MODEL 'kimi-k3' LABEL 'Kimi K3' DESCRIPTION 'open weights' BEHAVES AS 'claude-opus-5-5' DROP MODEL 'old'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Clause{
+		{Kind: SetAccount, Settings: []Var{{Key: "model_picker.mode", Value: "only"}, {Key: "opus_model", Value: "kimi-k3"}}},
+		{Kind: AddModel, Arg: "kimi-k3", Names: []string{"kimi-k3"},
+			Row: &PickerRow{Model: "kimi-k3", Label: sp("Kimi K3"), Description: sp("open weights"), BehavesAs: sp("claude-opus-5-5")}},
+		{Kind: DropModel, Arg: "old", Names: []string{"old"}},
+	}
+	if got := strip(st).Clauses; !reflect.DeepEqual(got, want) {
+		t.Errorf("clauses\n got %+v\nwant %+v", got, want)
+	}
+	again, err := ParseFile(st.String())
+	if err != nil {
+		t.Fatalf("%s: %v", st.String(), err)
+	}
+	if !reflect.DeepEqual(strip(again[0]), strip(st)) {
+		t.Errorf("round trip changed the statement: %s", st.String())
+	}
+	create := "CREATE ACCOUNT open SET provider = 'gateway', base_url = 'https://example-host/v1', auth = 'none' ADD MODEL 'a' LABEL 'A' ADD MODEL 'b'"
+	st, err = ParseLine(create)
+	if err != nil || len(st.Clauses) != 3 || st.Clauses[2].Row.Model != "b" {
+		t.Fatalf("CREATE with rows: %v %+v", err, st)
+	}
+	if again, err := ParseFile(st.Pretty()); err != nil || !reflect.DeepEqual(strip(again[0]), strip(st)) {
+		t.Errorf("Pretty round trip: %v\n%s", err, st.Pretty())
+	}
+	if st, err := ParseArgs(w("ALTER ACCOUNT open RESET model_picker.mode")); err != nil || st.Clauses[0].Settings[0].Key != "model_picker.mode" {
+		t.Errorf("RESET model_picker.mode: %v %+v", err, st)
+	}
+	for line, want := range map[string]string{
+		"CREATE ACCOUNT x SET provider = 'gateway', base_url = 'https://example-host/v1', auth = 'none' DROP MODEL 'a'": "DROP MODEL is for ALTER ACCOUNT",
+		"ALTER ACCOUNT x ADD PLUGIN p":                                                 "takes MODEL",
+		"ALTER ACCOUNT x DROP MODEL 'a' DROP MODEL 'a'":                                "model a appears twice",
+		"ALTER ACCOUNT x SET model_picker.mode = 'first'":                              "takes 'append' or 'only'",
+		"ALTER ACCOUNT x SET model_picker = 'only'":                                    "not an account key",
+		"ALTER ACCOUNT x SET model_picker.mode = 'only', model_picker.mode = 'append'": "named twice",
+	} {
+		if _, err := ParseLine(line); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", line, err, want)
+		}
+	}
+}

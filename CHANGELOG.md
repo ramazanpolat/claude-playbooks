@@ -4,6 +4,31 @@
 
 ### Added
 
+- **Model picker rows on an account.** `ALTER ACCOUNT <name> ADD MODEL
+  '<id>' [LABEL '<text>'] [DESCRIPTION '<text>'] [BEHAVES AS '<id>']` and
+  `DROP MODEL '<id>'`, as a playbook's picker takes them, and
+  `SET model_picker.mode = 'only' | 'append'` as an account key. Every launch
+  on the account offers its rows, whichever playbook runs and however the
+  account was chosen (`--account`, `USE ACCOUNT`, `DEFAULTS`): a gateway's
+  own models now show in `/model` under their names. The launch passes one
+  `--settings` whose picker holds the playbook's own rows, then the
+  account's, then the DEFAULTS rows (on Anthropic's own API only), a model id
+  once; nothing is written into the playbook. A playbook's mode `'only'`
+  keeps the account's rows, the models its requests can reach; the account's
+  mode decides only when the playbook states none, and its `'only'` keeps the
+  DEFAULTS rows out. A row for a slot's model (`opus_model`, `sonnet_model`,
+  `haiku_model`, `fable_model`) names the slot: the launch sets
+  `ANTHROPIC_DEFAULT_<TIER>_MODEL_NAME` and `_DESCRIPTION` from it, so
+  `/model` shows "Kimi K3" where it showed `kimi-k3` with "Custom Opus
+  model". These two variables stay unreserved; the account's value wins
+  where it has a row. `SHOW ACCOUNT` lists the rows and the slot labels, its
+  `--json` has `model_picker`, `SHOW CREATE ACCOUNT` writes the rows as
+  `ADD MODEL` clauses (so `APPLY` handles them), and `EXPLAIN PLAYBOOK`
+  prints what the launch adds from the account, with
+  `account_model_picker_at_launch` in its `--json`. The rows are kept in the
+  account's file (`[[model_picker.options]]`), which a cpb older than this
+  release refuses. Example `31-account-model-picker` shows it.
+
 - **An organization's playbook, kept on its own accounts** (docs and a
   test; no change to cpb). `docs/guides/accounts.md` shows the install
   recipe, a `CREATE OR ALTER PLAYBOOK` with `login = 'isolated'` and

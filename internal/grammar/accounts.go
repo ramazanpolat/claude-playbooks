@@ -28,6 +28,9 @@ var accountPropertyTable = []playbookProperty{
 	{key: "sonnet_model", kind: kindString, check: checkAccountModel("sonnet_model"), placeholder: "<model>"},
 	{key: "haiku_model", kind: kindString, check: checkAccountModel("haiku_model"), placeholder: "<model>"},
 	{key: "fable_model", kind: kindString, check: checkAccountModel("fable_model"), placeholder: "<model>"},
+	// model_picker.mode: 'only' hides Claude Code's built-in rows on a launch
+	// whose playbook states no mode of its own; the rows are ADD MODEL's.
+	{key: "model_picker.mode", kind: kindEnum, values: []string{account.PickerAppend, account.PickerOnly}},
 	{key: "description", kind: kindString, check: checkOneLine("description"), placeholder: "<text>"},
 }
 
@@ -38,7 +41,7 @@ var accountCredentialKeys = []string{"auth", account.AuthToken, account.APIKey, 
 // accountResettable are the keys RESET takes: the optional ones. Provider
 // and the credential are the record itself.
 var accountResettable = []string{"base_url", "identity", "access", "claude_login_trusted",
-	"model", "opus_model", "sonnet_model", "haiku_model", "fable_model", "description"}
+	"model", "opus_model", "sonnet_model", "haiku_model", "fable_model", "model_picker.mode", "description"}
 
 func checkBaseURL(v string) string {
 	if _, err := account.ParseBaseURL(v); err != nil {
@@ -82,9 +85,17 @@ func checkAccountModel(key string) func(string) string {
 // accountClause reads one clause of CREATE or ALTER ACCOUNT.
 func (p *parser) accountClause() (*Clause, *Error) {
 	c := &Clause{Pos: p.pos()}
-	switch p.kw(accountStarters...) {
+	switch w := p.kw(accountStarters...); w {
 	case "":
 		return nil, p.unexpected()
+	case "ADD", "DROP":
+		// ADD MODEL / DROP MODEL: the model picker rows every launch on the
+		// account offers (SPEC.md, "Model picker").
+		if p.kw("MODEL") == "" {
+			p.note("MODEL")
+			return nil, p.fail(w + " inside an account statement takes MODEL: ADD MODEL '<id>' [LABEL '<text>'] [DESCRIPTION '<text>'] [BEHAVES AS '<id>'], DROP MODEL '<id>'")
+		}
+		return c, p.pickerModel(c, w)
 	case "SET":
 		c.Kind = SetAccount
 		if err := p.playbookProperties(c, "SET", true); err != nil {
@@ -255,8 +266,11 @@ func validateAccount(s *Stmt) *Error {
 	switch s.Verb {
 	case Create:
 		for _, c := range s.Clauses {
-			if c.Kind == ResetAccount {
+			switch c.Kind {
+			case ResetAccount:
 				return errAt(c.Pos, "CREATE states a new account whole; RESET is for ALTER ACCOUNT")
+			case DropModel:
+				return errAt(c.Pos, "CREATE states a new account whole; DROP MODEL is for ALTER ACCOUNT")
 			}
 		}
 		if !provider {

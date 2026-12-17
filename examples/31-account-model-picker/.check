@@ -1,0 +1,40 @@
+# The launch: the playbook's own row first, then the account's rows, one
+# --settings, nothing written into the playbook. The slot whose model has a
+# labelled row is named by it.
+chmod +x stand-in/claude
+PATH="$PWD/stand-in:$PATH" cpb run --account open agent
+python3 - "$HOME/args.out" <<'PYEOF'
+import json, sys
+args = open(sys.argv[1]).read().splitlines()
+mp = json.loads(args[args.index("--settings") + 1])["modelPicker"]
+models = [o["model"] for o in mp["options"]]
+assert models == ["glm-5.3", "kimi-k3", "deepseek-v4-pro", "deepseek-v4-flash", "qwen-4-coder"], models
+assert mp["options"][0]["label"] == "GLM 5.3 (my pick)", mp["options"][0]
+assert mp["options"][4]["behavesAs"] == "claude-sonnet-5-5", mp["options"][4]
+assert "replaceBuiltInOptions" not in mp, mp
+PYEOF
+grep -qx 'ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Kimi K3' "$HOME/slots.out"
+grep -qx 'ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION=Open weights, long context' "$HOME/slots.out"
+grep -qx 'ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME=DeepSeek V4 Flash' "$HOME/slots.out"
+! grep -q 'kimi-k3' "$HOME/.claude-playbooks/agent/settings.json"
+
+# SHOW ACCOUNT names the slots and lists the rows; EXPLAIN says what a
+# launch of a playbook on the account adds.
+cpb SHOW ACCOUNT open > "$HOME/show.out"
+grep -q 'opus_model = kimi-k3 (Kimi K3)' "$HOME/show.out"
+grep -q 'Model picker: *append: kimi-k3 (Kimi K3), deepseek-v4-pro (DeepSeek V4 Pro)' "$HOME/show.out"
+cpb EXPLAIN PLAYBOOK router-agent | grep -q "Model picker at launch: adds kimi-k3, deepseek-v4-pro, deepseek-v4-flash, glm-5.3, qwen-4-coder from account open"
+
+# The account's mode: 'only' hides Claude Code's built-in rows on a launch
+# whose playbook states no mode of its own.
+cpb "ALTER ACCOUNT open SET model_picker.mode = 'only'" > /dev/null
+cpb EXPLAIN PLAYBOOK router-agent | grep -q "mode 'only' from account open"
+PATH="$PWD/stand-in:$PATH" cpb run router-agent
+python3 -c 'import json,sys; a=open(sys.argv[1]).read().splitlines(); assert json.loads(a[a.index("--settings")+1])["modelPicker"]["replaceBuiltInOptions"] is True' "$HOME/args.out"
+
+# SHOW CREATE states the account whole, rows and mode; applying it changes
+# nothing.
+cpb SHOW CREATE ACCOUNT open > "$HOME/open.cpb"
+grep -q "model_picker.mode = 'only'" "$HOME/open.cpb"
+grep -q "ADD MODEL 'qwen-4-coder' LABEL 'Qwen 4 Coder' BEHAVES AS 'claude-sonnet-5-5'" "$HOME/open.cpb"
+cpb APPLY "$HOME/open.cpb" --yes | grep -q " 0 created, 0 changed, "

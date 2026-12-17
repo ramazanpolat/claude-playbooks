@@ -104,6 +104,7 @@ say so in `why` when you translate a word.
 | env, use profile, attach | `ALTER PLAYBOOK <name> USE ENV …` / `ADD ENV …` |
 | default profile, global env | `ALTER DEFAULTS USE ENV …` |
 | default account | `ALTER DEFAULTS USE ACCOUNT <account>` |
+| a provider's models in `/model`, the right model names for an account, "Custom Opus model" | rows on the account: `ALTER ACCOUNT <account> ADD MODEL '<id>' LABEL '<text>'`, shown on every launch on it; a row for a slot's model (`opus_model`, …) names that slot |
 | sessions, resume | `SHOW SESSIONS`; resume with `run <name> --resume <id>` |
 | ephemeral, throwaway, scratch, temporary session or playbook | `start --delete <dir>` (a fresh config directory, removed when the session ends); `CREATE PLAYBOOK` only when they want to keep it. On an account that uses no Claude login (a router's or Console key) `start` is refused, since its directory shares the machine's login: `CREATE PLAYBOOK <name> SET login = 'isolated' USE ACCOUNT <account>`, `run` it, and `DROP PLAYBOOK <name>` when done |
 | update cpb itself | `self-update` (the user runs it; do not propose it) |
@@ -146,10 +147,14 @@ write      := CREATE ENV [IF NOT EXISTS] <name> [env-clause ...]
             | ALTER  PLAYBOOK [<name>] pb-clause ...   no name: a recipe, see "Targets"
             | DROP   PLAYBOOK [IF EXISTS] <name> [--yes]
             | ALTER  DEFAULTS defaults-clause ...
-            | CREATE [OR REPLACE] ACCOUNT [IF NOT EXISTS] <name> SET account-pair, ... [AS PLAINTEXT]
-            | ALTER  ACCOUNT <name> { SET account-pair, ... [AS PLAINTEXT] | RESET <key>, ... } ...
+            | CREATE [OR REPLACE] ACCOUNT [IF NOT EXISTS] <name> SET account-pair, ... [AS PLAINTEXT] [ADD MODEL ...]
+            | ALTER  ACCOUNT <name> { SET account-pair, ... [AS PLAINTEXT] | RESET <key>, ...
+                                    | ADD MODEL '<id>' [LABEL '<text>'] [DESCRIPTION '<text>'] [BEHAVES AS '<id>']
+                                    | DROP MODEL '<id>' } ...
             | DROP   ACCOUNT [IF EXISTS] <name>
-                                           see "CREATE / ALTER / DROP ACCOUNT"
+                                           see "CREATE / ALTER / DROP ACCOUNT"; an account's ADD MODEL rows
+                                           show on every launch on it, and name its slots (model_picker.mode
+                                           is an account key too); see "Account model rows"
 
 origin     := FROM <source> [BRANCH <ref>] [SUBDIR <dir>]   install from a source
             | LINK <dir>                                    develop in place
