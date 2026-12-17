@@ -354,3 +354,30 @@ func TestAccountModelRowRefusals(t *testing.T) {
 		t.Fatalf("RESET model_picker.mode: %v", err)
 	}
 }
+
+// A field a row states names its slot even when empty: the account's layer
+// comes last, so an empty LABEL clears a name the shell (or an env set) gave;
+// a field the row leaves out keeps the lower layer's value.
+func TestEmptyRowFieldClearsSlotName(t *testing.T) {
+	root := sandboxRoot(t, "pbs")
+	writePlaybook(t, root, "plain", &manifest.Manifest{IsolatedLogin: true})
+	claudeLog := stubClaude(t)
+	if _, err := quotedStmt(t, gatewayAccount); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := quotedStmt(t, "ALTER ACCOUNT open ADD MODEL 'kimi-k3' LABEL '' ADD MODEL 'deep-v4' LABEL 'DeepSeek V4'"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANTHROPIC_DEFAULT_OPUS_MODEL_NAME", "from the shell")
+	t.Setenv("ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION", "kept")
+	if err := runRun(nil, []string{"--account", "open", "plain", "--version"}); err != nil {
+		t.Fatal(err)
+	}
+	env, _ := stubLaunch(t, claudeLog)
+	if got, ok := env["ANTHROPIC_DEFAULT_OPUS_MODEL_NAME"]; !ok || got != "" {
+		t.Fatalf("LABEL '' left the shell's name: %q (set %v)", got, ok)
+	}
+	if env["ANTHROPIC_DEFAULT_SONNET_MODEL_NAME"] != "DeepSeek V4" || env["ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION"] != "kept" {
+		t.Fatalf("sonnet slot: %q, %q", env["ANTHROPIC_DEFAULT_SONNET_MODEL_NAME"], env["ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION"])
+	}
+}

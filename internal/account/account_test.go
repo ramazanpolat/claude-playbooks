@@ -245,16 +245,22 @@ func TestRenderSlotNames(t *testing.T) {
 			{Model: "glm", Label: sp("")},
 		}}}
 	set := Selection{Name: "open", Account: a}.Render("/cfg").Layer.Set
+	// A field the row states is set, an empty one too (it clears a lower
+	// layer's name); a field it leaves out, or a slot with no row, is not.
 	for k, want := range map[string]string{
 		"ANTHROPIC_DEFAULT_OPUS_MODEL_NAME":          "Kimi K3",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION":   "open weights",
-		"ANTHROPIC_DEFAULT_SONNET_MODEL_NAME":        "",
 		"ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION": "only a description",
-		"ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME":         "",
 		"ANTHROPIC_DEFAULT_FABLE_MODEL_NAME":         "",
 	} {
-		if set[k] != want {
-			t.Errorf("%s = %q, want %q", k, set[k], want)
+		if got, ok := set[k]; !ok || got != want {
+			t.Errorf("%s = %q (set %v), want %q", k, got, ok, want)
+		}
+	}
+	for _, k := range []string{"ANTHROPIC_DEFAULT_SONNET_MODEL_NAME", "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION", "ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION"} {
+		if got, ok := set[k]; ok {
+			t.Errorf("%s = %q, want it unset", k, got)
 		}
 	}
 	for _, v := range SlotNameVars() {

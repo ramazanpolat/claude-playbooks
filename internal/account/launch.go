@@ -203,13 +203,15 @@ func (s Selection) Render(configDirVar string) Rendered {
 			}
 			set[modelVars[k]] = m
 			// A picker row for the slot's model names the slot: "Kimi K3"
-			// in the picker, not a generic custom-model line.
+			// in the picker, not a generic custom-model line. A field the
+			// row states is set even when empty: the account's layer comes
+			// last, so LABEL '' clears a name a lower layer set.
 			if v, ok := slotNameVars[k]; ok {
 				if r := a.Row(m); r != nil {
-					if r.Label != nil && *r.Label != "" {
+					if r.Label != nil {
 						set[v[0]] = *r.Label
 					}
-					if r.Description != nil && *r.Description != "" {
+					if r.Description != nil {
 						set[v[1]] = *r.Description
 					}
 				}
