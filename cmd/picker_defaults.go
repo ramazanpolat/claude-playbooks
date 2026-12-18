@@ -125,86 +125,181 @@ func defaultsPickerJSON(mp *settings.Object) *pickerJSON {
 	return p
 }
 
-// pickerAtLaunch is what a launch does with the DEFAULTS model rows: the
-// whole picker it passes as --settings and the models that adds, or why it
-// adds none. none is true when DEFAULTS has no model rows at all.
+// pickerAtLaunch is what a launch does with the model rows cpb adds to the
+// playbook's own picker: the whole picker it passes as --settings (nil for
+// none) and, for each source, what it adds or why it adds nothing. The
+// DEFAULTS rows are added, skip and none (true when DEFAULTS has no model
+// rows at all); the account's rows are acct.
 type pickerAtLaunch struct {
 	picker *settings.Object
 	added  []string
 	skip   string
 	none   bool
+	acct   accountPickerAtLaunch
 }
 
-// Reasons a launch adds no DEFAULTS model row, as EXPLAIN names them.
+// accountPickerAtLaunch is what a launch does with its account's model
+// picker: the rows it adds, whether the account's mode 'only' decides the
+// picker (only) or gives way to the playbook's own mode (modeYields), or why
+// it adds nothing. none is true when the launch's account has no rows and
+// no mode, or the launch runs on no stored account.
+type accountPickerAtLaunch struct {
+	name       string
+	added      []string
+	only       bool
+	modeYields bool
+	skip       string
+	none       bool
+}
+
+// Reasons a launch adds no DEFAULTS model row, or none of its account's, as
+// EXPLAIN names them.
 const (
-	pickerSkipExcluded   = "the playbook has model_picker_defaults = 'excluded'"
-	pickerSkipRoute      = "the launch does not go to Anthropic's own API"
-	pickerSkipOnly       = "the playbook's model picker is mode 'only'"
-	pickerSkipSettingArg = "the launch passes its own --settings"
-	pickerSkipAllThere   = "the playbook's own picker has every DEFAULTS row already"
-	pickerSkipRemote     = "the launch runs on its sandbox host, whose cpb applies its own DEFAULTS"
+	pickerSkipExcluded    = "the playbook has model_picker_defaults = 'excluded'"
+	pickerSkipRoute       = "the launch does not go to Anthropic's own API"
+	pickerSkipOnly        = "the playbook's model picker is mode 'only'"
+	pickerSkipAccountOnly = "the account's model picker is mode 'only'"
+	pickerSkipSettingArg  = "the launch passes its own --settings"
+	pickerSkipAllThere    = "the playbook's own picker has every DEFAULTS row already"
+	pickerSkipAcctThere   = "the playbook's own picker has every row of the account already"
+	pickerSkipRemote      = "the launch runs on its sandbox host, whose cpb applies its own DEFAULTS"
 )
 
 // launchPicker decides, for a launch of configDir on the selected account,
-// what the DEFAULTS model rows add. The launch and EXPLAIN both call it, so
-// the two cannot disagree. Anything it cannot read leaves the launch as it
-// would be without DEFAULTS rows: a skip, never a refusal.
+// what the account's model rows and the DEFAULTS model rows add to the
+// playbook's own picker. The launch and EXPLAIN both call it, so the two
+// cannot disagree. The picker it builds holds the playbook's rows, then the
+// account's, then the DEFAULTS rows, a model id once (the first row naming
+// it wins). The account's rows are the route's models and come on every
+// launch on it; the DEFAULTS rows come only on Anthropic's own API and not
+// into a picker that is mode 'only'. The mode is the playbook's own when it
+// states one, else the account's. Anything it cannot read leaves the launch
+// as it would be without those rows: a skip, never a refusal.
 func launchPicker(root, configDir string, sel account.Selection, rendered account.Rendered, claudeArgs []string) pickerAtLaunch {
+	var out pickerAtLaunch
+	var acctRows []account.ModelRow
+	acctOnly := false
+	if a := sel.Account; a != nil {
+		out.acct.name = sel.Name
+		acctRows, acctOnly = a.Picker.Options, a.Picker.Mode == account.PickerOnly
+	}
+	out.acct.none = len(acctRows) == 0 && !acctOnly
 	rows, err := defaultsPickerRows(root)
-	if err != nil {
-		return pickerAtLaunch{skip: "the DEFAULTS model rows cannot be read (" + err.Error() + ")"}
+	switch {
+	case err != nil:
+		out.skip = "the DEFAULTS model rows cannot be read (" + err.Error() + ")"
+	case len(rows) == 0:
+		out.none = true
+	case func() bool { m, _ := manifest.Nearest(configDir); return m.ExcludesModelPickerDefaults() }():
+		out.skip = pickerSkipExcluded
+	case !firstPartyRoute(sel, rendered):
+		out.skip = pickerSkipRoute
 	}
-	if len(rows) == 0 {
-		return pickerAtLaunch{none: true}
+	defaultsLeft := !out.none && out.skip == ""
+	if !defaultsLeft && out.acct.none {
+		return out
 	}
-	if m, _ := manifest.Nearest(configDir); m.ExcludesModelPickerDefaults() {
-		return pickerAtLaunch{skip: pickerSkipExcluded}
-	}
-	if !firstPartyRoute(sel, rendered) {
-		return pickerAtLaunch{skip: pickerSkipRoute}
+	// skipAll gives every source still in play one reason to add nothing.
+	skipAll := func(why string) pickerAtLaunch {
+		if defaultsLeft {
+			out.skip = why
+		}
+		if !out.acct.none {
+			out.acct.skip = why
+		}
+		return out
 	}
 	if hasSettingsArg(claudeArgs) {
-		return pickerAtLaunch{skip: pickerSkipSettingArg}
+		return skipAll(pickerSkipSettingArg)
 	}
 	sf, err := settings.Load(configDir)
 	if err != nil {
-		return pickerAtLaunch{skip: "the playbook's " + settings.FileName + " cannot be read"}
+		return skipAll("the playbook's " + settings.FileName + " cannot be read")
 	}
 	own, err := sf.Root.Object(keyModelPicker)
 	if err != nil {
-		return pickerAtLaunch{skip: "the playbook's " + keyModelPicker + " is not an object"}
-	}
-	var only bool
-	if ok, _ := own.Get("replaceBuiltInOptions", &only); ok && only {
-		return pickerAtLaunch{skip: pickerSkipOnly}
+		return skipAll("the playbook's " + keyModelPicker + " is not an object")
 	}
 	ownRows, err := pickerRows(own)
 	if err != nil {
-		return pickerAtLaunch{skip: "the playbook's " + keyModelPicker + ".options cannot be read"}
+		return skipAll("the playbook's " + keyModelPicker + ".options cannot be read")
+	}
+	var only bool
+	stated, _ := own.Get("replaceBuiltInOptions", &only)
+	changed := false
+	if acctOnly {
+		if stated {
+			out.acct.modeYields = true
+		} else {
+			_ = own.Set("replaceBuiltInOptions", true)
+			only, out.acct.only, changed = true, true, true
+		}
 	}
 	have := map[string]bool{}
-	merged := make([]json.RawMessage, 0, len(ownRows)+len(rows))
+	merged := make([]json.RawMessage, 0, len(ownRows)+len(acctRows)+len(rows))
 	for _, o := range ownRows {
 		have[strings.TrimSpace(rowModel(o))] = true
 		b, _ := o.MarshalJSON()
 		merged = append(merged, b)
 	}
-	var added []string
-	for _, o := range rows {
-		m := strings.TrimSpace(rowModel(o))
+	for _, r := range acctRows {
+		m := strings.TrimSpace(r.Model)
 		if m == "" || have[m] {
 			continue
 		}
 		have[m] = true
-		b, _ := o.MarshalJSON()
-		merged = append(merged, b)
-		added = append(added, m)
+		merged = append(merged, accountRowJSON(r))
+		out.acct.added = append(out.acct.added, m)
 	}
-	if len(added) == 0 {
-		return pickerAtLaunch{skip: pickerSkipAllThere}
+	if len(acctRows) > 0 && len(out.acct.added) == 0 && !out.acct.only {
+		out.acct.skip = pickerSkipAcctThere
+	}
+	changed = changed || len(out.acct.added) > 0
+	if defaultsLeft {
+		switch {
+		case only && out.acct.only:
+			out.skip = pickerSkipAccountOnly
+		case only:
+			out.skip = pickerSkipOnly
+		default:
+			for _, o := range rows {
+				m := strings.TrimSpace(rowModel(o))
+				if m == "" || have[m] {
+					continue
+				}
+				have[m] = true
+				b, _ := o.MarshalJSON()
+				merged = append(merged, b)
+				out.added = append(out.added, m)
+			}
+			if len(out.added) == 0 {
+				out.skip = pickerSkipAllThere
+			}
+		}
+	}
+	if !changed && len(out.added) == 0 {
+		return out
 	}
 	_ = own.Set("options", merged)
-	return pickerAtLaunch{picker: own, added: added}
+	out.picker = own
+	return out
+}
+
+// accountRowJSON is an account's picker row as a settings.json modelPicker
+// row: model, then label, description and behavesAs where the row has them.
+func accountRowJSON(r account.ModelRow) json.RawMessage {
+	o := settings.NewObject()
+	_ = o.Set("model", r.Model)
+	for _, f := range []struct {
+		key string
+		v   *string
+	}{{"label", r.Label}, {"description", r.Description}, {"behavesAs", r.BehavesAs}} {
+		if f.v != nil {
+			_ = o.Set(f.key, *f.v)
+		}
+	}
+	b, _ := o.MarshalJSON()
+	return b
 }
 
 // firstPartyRoute reports whether a launch goes to Anthropic's own API:
@@ -249,7 +344,7 @@ func hasSettingsArg(claudeArgs []string) bool {
 }
 
 // launchSettings is the --settings a launch passes, holding the account's
-// apiKeyHelper and the model picker with the DEFAULTS rows: one object,
+// apiKeyHelper and the model picker with the rows cpb adds: one object,
 // since Claude Code takes one --settings. nil when there is nothing to pass.
 func launchSettings(keyHelper string, p pickerAtLaunch, statusLine *settings.Object) []byte {
 	if keyHelper == "" && p.picker == nil && statusLine == nil {
@@ -282,11 +377,73 @@ func launchPickerLine(p pickerAtLaunch) string {
 	switch {
 	case p.none:
 		return ""
-	case p.picker != nil:
+	case len(p.added) > 0:
 		return "Model picker at launch: adds " + strings.Join(p.added, ", ") + " from DEFAULTS"
 	default:
 		return "Model picker at launch: adds nothing (" + p.skip + ")"
 	}
+}
+
+// accountPickerLine is EXPLAIN's line for the account's model rows; "" when
+// the launch's account has none.
+func accountPickerLine(p pickerAtLaunch) string {
+	a := p.acct
+	if a.none {
+		return ""
+	}
+	from := " from account " + a.name
+	var parts []string
+	if n := len(a.added); n > 0 {
+		parts = append(parts, "adds "+idsShown(a.added)+from)
+	}
+	switch {
+	case a.only:
+		parts = append(parts, "mode 'only' from account "+a.name+" (the built-in rows are hidden)")
+	case a.modeYields:
+		parts = append(parts, "account "+a.name+"'s mode 'only' gives way to the playbook's own mode")
+	}
+	if len(parts) == 0 {
+		return "Model picker at launch: adds nothing" + from + " (" + a.skip + ")"
+	}
+	return "Model picker at launch: " + strings.Join(parts, "; ")
+}
+
+// idsShown lists model ids for a human line: every one up to eight, else
+// the first eight and how many more.
+func idsShown(ids []string) string {
+	const most = 8
+	if len(ids) <= most {
+		return strings.Join(ids, ", ")
+	}
+	return fmt.Sprintf("%d models (%s, and %d more)", len(ids), strings.Join(ids[:most], ", "), len(ids)-most)
+}
+
+// accountPickerJSONOf is EXPLAIN's JSON for the account's model rows; nil
+// when the launch's account has none.
+type accountPickerAtLaunchJSON struct {
+	Account string   `json:"account"`
+	Added   []string `json:"added"`
+	// Mode is the account's mode ("only"), null when it states none;
+	// ModeApplied says whether it decides the picker, which it does unless
+	// the playbook states a mode of its own.
+	Mode        *string `json:"mode"`
+	ModeApplied bool    `json:"mode_applied"`
+	Skip        *string `json:"skipped"`
+}
+
+func accountPickerJSONOf(p pickerAtLaunch) *accountPickerAtLaunchJSON {
+	a := p.acct
+	if a.none {
+		return nil
+	}
+	v := &accountPickerAtLaunchJSON{Account: a.name, Added: nonNil(a.added), ModeApplied: a.only}
+	if a.only || a.modeYields {
+		v.Mode = strPtr(account.PickerOnly)
+	}
+	if a.skip != "" {
+		v.Skip = strPtr(a.skip)
+	}
+	return v
 }
 
 // launchPickerJSONOf is EXPLAIN's JSON for the DEFAULTS model rows; nil
@@ -301,7 +458,7 @@ func launchPickerJSONOf(p pickerAtLaunch) *launchPickerJSON {
 		return nil
 	}
 	v := &launchPickerJSON{Added: nonNil(p.added)}
-	if p.picker == nil {
+	if len(p.added) == 0 {
 		v.Skip = strPtr(p.skip)
 	}
 	return v

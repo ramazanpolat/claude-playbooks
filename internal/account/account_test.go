@@ -179,3 +179,96 @@ func TestAccountFileAppliesTheCPBRefRule(t *testing.T) {
 		t.Fatalf("a bad cpb: name in a header: %v", err)
 	}
 }
+
+func sp(s string) *string { return &s }
+
+// An account's model picker survives the file: its mode when 'only', every
+// row in order, a field left out still out and an empty one still empty.
+func TestPickerRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	a := &Account{Name: "open", Provider: Gateway, BaseURL: "https://example-host/v1", Auth: Auth{Kind: None},
+		OpusModel: "kimi-k3", SonnetModel: "deep-v4",
+		Picker: Picker{Mode: PickerOnly, Options: []ModelRow{
+			{Model: "kimi-k3", Label: sp("Kimi K3"), Description: sp(`open "weights"`)},
+			{Model: "deep-v4", Label: sp(""), BehavesAs: sp("claude-sonnet-5-5")},
+			{Model: "glm-5.3"},
+		}}}
+	if err := Write(dir, a); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read(dir, "open")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, a) {
+		t.Fatalf("round trip:\n got %+v\nwant %+v", got.Picker, a.Picker)
+	}
+	// append is the default: not written.
+	a.Picker.Mode = PickerAppend
+	if err := Write(dir, a); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := Read(dir, "open"); got.Picker.Mode != "" {
+		t.Fatalf("append written as %q", got.Picker.Mode)
+	}
+}
+
+func TestValidatePicker(t *testing.T) {
+	base := func(p Picker) *Account {
+		return &Account{Name: "x", Provider: Gateway, BaseURL: "https://example-host/v1", Auth: Auth{Kind: None}, Picker: p}
+	}
+	for want, p := range map[string]Picker{
+		"model_picker.mode takes":     {Mode: "sorted"},
+		"needs a model id":            {Options: []ModelRow{{Model: "two words"}}},
+		"name the same model":         {Options: []ModelRow{{Model: "a"}, {Model: "a"}}},
+		"one line each":               {Options: []ModelRow{{Model: "a", Label: sp("x\ny")}}},
+		"behaves_as takes a model id": {Options: []ModelRow{{Model: "a", BehavesAs: sp("")}}},
+	} {
+		if err := base(p).Validate(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%+v: %v, want %q", p, err, want)
+		}
+	}
+	if err := base(Picker{Mode: PickerOnly, Options: []ModelRow{{Model: "a", Label: sp("")}}}).Validate(); err != nil {
+		t.Errorf("a valid picker: %v", err)
+	}
+}
+
+// A row for a slot's model names the slot at launch, label and description
+// each only when the row has it; a slot with no row, and the default model,
+// get no name.
+func TestRenderSlotNames(t *testing.T) {
+	a := &Account{Name: "open", Provider: Gateway, BaseURL: "https://example-host/v1", Auth: Auth{Kind: None},
+		DefaultModel: "kimi-k3", OpusModel: "kimi-k3", SonnetModel: "deep-v4", HaikuModel: "flash", FableModel: "glm",
+		Picker: Picker{Options: []ModelRow{
+			{Model: "kimi-k3", Label: sp("Kimi K3"), Description: sp("open weights")},
+			{Model: "deep-v4", Description: sp("only a description")},
+			{Model: "glm", Label: sp("")},
+		}}}
+	set := Selection{Name: "open", Account: a}.Render("/cfg").Layer.Set
+	// A field the row states is set, an empty one too (it clears a lower
+	// layer's name); a field it leaves out, or a slot with no row, is not.
+	for k, want := range map[string]string{
+		"ANTHROPIC_DEFAULT_OPUS_MODEL_NAME":          "Kimi K3",
+		"ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION":   "open weights",
+		"ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION": "only a description",
+		"ANTHROPIC_DEFAULT_FABLE_MODEL_NAME":         "",
+	} {
+		if got, ok := set[k]; !ok || got != want {
+			t.Errorf("%s = %q (set %v), want %q", k, got, ok, want)
+		}
+	}
+	for _, k := range []string{"ANTHROPIC_DEFAULT_SONNET_MODEL_NAME", "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME",
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION", "ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION"} {
+		if got, ok := set[k]; ok {
+			t.Errorf("%s = %q, want it unset", k, got)
+		}
+	}
+	for _, v := range SlotNameVars() {
+		if IsReserved(v) {
+			t.Errorf("%s is reserved: a layer may set it", v)
+		}
+	}
+	if len(SlotNameVars()) != 8 {
+		t.Errorf("slot name variables: %v", SlotNameVars())
+	}
+}

@@ -60,6 +60,29 @@ var modelVars = map[string]string{
 	"fable_model":  "ANTHROPIC_DEFAULT_FABLE_MODEL",
 }
 
+// slotNameVars are the variables that name a slot's model in the /model
+// picker: its label and its description. An account sets them from its
+// picker row for the slot's model. They are not reserved: a layer may set
+// them, and the account's, being the last layer, wins where it has a row.
+var slotNameVars = map[string][2]string{
+	"opus_model":   {"ANTHROPIC_DEFAULT_OPUS_MODEL_NAME", "ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION"},
+	"sonnet_model": {"ANTHROPIC_DEFAULT_SONNET_MODEL_NAME", "ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION"},
+	"haiku_model":  {"ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME", "ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION"},
+	"fable_model":  {"ANTHROPIC_DEFAULT_FABLE_MODEL_NAME", "ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION"},
+}
+
+// SlotNameVars lists the slot name variables, label then description, in
+// the order of ModelKeys.
+func SlotNameVars() []string {
+	var out []string
+	for _, k := range ModelKeys {
+		if v, ok := slotNameVars[k]; ok {
+			out = append(out, v[0], v[1])
+		}
+	}
+	return out
+}
+
 // cloudSwitch and cloudBaseURL are what a cloud account renders.
 var cloudSwitch = map[string]string{Bedrock: "CLAUDE_CODE_USE_BEDROCK", Vertex: "CLAUDE_CODE_USE_VERTEX", Foundry: "CLAUDE_CODE_USE_FOUNDRY"}
 var cloudBaseURL = map[string]string{Bedrock: "ANTHROPIC_BEDROCK_BASE_URL", Vertex: "ANTHROPIC_VERTEX_BASE_URL", Foundry: "ANTHROPIC_FOUNDRY_BASE_URL"}
@@ -174,8 +197,24 @@ func (s Selection) Render(configDirVar string) Rendered {
 			r.KeyHelper = a.Auth.Helper
 		}
 		for _, k := range ModelKeys {
-			if m := a.ModelOf(k); m != "" {
-				set[modelVars[k]] = m
+			m := a.ModelOf(k)
+			if m == "" {
+				continue
+			}
+			set[modelVars[k]] = m
+			// A picker row for the slot's model names the slot: "Kimi K3"
+			// in the picker, not a generic custom-model line. A field the
+			// row states is set even when empty: the account's layer comes
+			// last, so LABEL '' clears a name a lower layer set.
+			if v, ok := slotNameVars[k]; ok {
+				if r := a.Row(m); r != nil {
+					if r.Label != nil {
+						set[v[0]] = *r.Label
+					}
+					if r.Description != nil {
+						set[v[1]] = *r.Description
+					}
+				}
 			}
 		}
 		for i, n := range a.HeaderNames() {

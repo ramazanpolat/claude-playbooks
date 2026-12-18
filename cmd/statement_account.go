@@ -66,6 +66,7 @@ func accountStatement(r *stmtRun, st *grammar.Stmt) error {
 		}
 		c := *a
 		c.Headers = maps.Clone(a.Headers) // the copy may not share what the statement changes
+		c.Picker.Options = slices.Clone(a.Picker.Options)
 		old = &c
 	}
 	// A label is checked when the statement sets it, never for one already
@@ -83,7 +84,10 @@ func accountStatement(r *stmtRun, st *grammar.Stmt) error {
 			}
 		}
 	}
-	lines := applyAccountClauses(a, st.Clauses)
+	lines, err := applyAccountClauses(a, st.Clauses)
+	if err != nil {
+		return fmt.Errorf("account %s: %w", st.Name, err)
+	}
 	if err := a.Validate(); err != nil {
 		return fmt.Errorf("account %s: %w", st.Name, err)
 	}
@@ -146,10 +150,10 @@ func accountRefClauses(clauses []grammar.Clause) []grammar.Clause {
 	return out
 }
 
-// applyAccountClauses applies SET and RESET to an account and returns one
-// report line per key. A credential's value is never reported; a reference
-// is not a secret and is.
-func applyAccountClauses(a *account.Account, clauses []grammar.Clause) []string {
+// applyAccountClauses applies SET, RESET, ADD MODEL and DROP MODEL to an
+// account and returns one report line per key or row. A credential's value
+// is never reported; a reference is not a secret and is.
+func applyAccountClauses(a *account.Account, clauses []grammar.Clause) ([]string, error) {
 	var lines []string
 	oldBase, oldProvider, trustStated := a.BaseURL, a.Provider, false
 	headersStated := map[string]bool{}
@@ -164,6 +168,14 @@ func applyAccountClauses(a *account.Account, clauses []grammar.Clause) []string 
 		}
 	}
 	for _, c := range clauses {
+		if c.Kind == grammar.AddModel || c.Kind == grammar.DropModel {
+			line, err := applyAccountRow(a, c)
+			if err != nil {
+				return nil, err
+			}
+			lines = append(lines, line)
+			continue
+		}
 		for _, v := range c.Settings {
 			if name, ok := headerName(v.Key); ok {
 				if c.Kind == grammar.ResetAccount {
@@ -190,6 +202,8 @@ func applyAccountClauses(a *account.Account, clauses []grammar.Clause) []string 
 					a.ClaudeLoginTrusted = false
 				case "description":
 					a.Description = ""
+				case "model_picker.mode":
+					a.Picker.Mode = ""
 				default:
 					a.SetModel(v.Key, "")
 				}
@@ -212,6 +226,12 @@ func applyAccountClauses(a *account.Account, clauses []grammar.Clause) []string 
 				a.ClaudeLoginTrusted = v.Value == "true"
 			case "description":
 				a.Description = v.Value
+			case "model_picker.mode":
+				// append is the default: the account stores 'only' or nothing.
+				a.Picker.Mode = v.Value
+				if v.Value == account.PickerAppend {
+					a.Picker.Mode = ""
+				}
 			case "auth":
 				a.Auth = account.Auth{Kind: v.Value}
 			case account.Helper:
@@ -246,7 +266,62 @@ func applyAccountClauses(a *account.Account, clauses []grammar.Clause) []string 
 			}
 		}
 	}
-	return lines
+	return lines, nil
+}
+
+// applyAccountRow applies ADD MODEL or DROP MODEL to an account's picker, as
+// a playbook's picker takes them: a row is keyed by its model id, ADD of a
+// row already there changes only the fields it states, and DROP of a row
+// that is not there is refused.
+func applyAccountRow(a *account.Account, c grammar.Clause) (string, error) {
+	if c.Kind == grammar.DropModel {
+		id := c.Names[0]
+		i := slices.IndexFunc(a.Picker.Options, func(r account.ModelRow) bool { return r.Model == id })
+		if i < 0 {
+			return "", fmt.Errorf("DROP MODEL %s: the account has no model row for it", id)
+		}
+		a.Picker.Options = slices.Delete(a.Picker.Options, i, i+1)
+		return "model row  " + id + " (dropped)", nil
+	}
+	row := c.Row
+	i := slices.IndexFunc(a.Picker.Options, func(r account.ModelRow) bool { return r.Model == row.Model })
+	if i < 0 {
+		a.Picker.Options = append(a.Picker.Options, account.ModelRow{Model: row.Model})
+		i = len(a.Picker.Options) - 1
+	}
+	// A new value replaces the row's field; the copy an earlier state holds
+	// keeps its own.
+	r := a.Picker.Options[i]
+	if row.Label != nil {
+		r.Label = new(string)
+		*r.Label = *row.Label
+	}
+	if row.Description != nil {
+		r.Description = new(string)
+		*r.Description = *row.Description
+	}
+	if row.BehavesAs != nil {
+		r.BehavesAs = new(string)
+		*r.BehavesAs = *row.BehavesAs
+	}
+	a.Picker.Options[i] = r
+	return "model row  " + row.Model, nil
+}
+
+// accountPickerJSON is an account's model picker as SHOW prints it; nil when
+// it has no rows and no mode.
+func accountPickerJSON(a *account.Account) *pickerJSON {
+	if len(a.Picker.Options) == 0 && a.Picker.Mode != account.PickerOnly {
+		return nil
+	}
+	p := &pickerJSON{Mode: account.PickerAppend, Options: []pickerRowJSON{}}
+	if a.Picker.Mode == account.PickerOnly {
+		p.Mode = account.PickerOnly
+	}
+	for _, r := range a.Picker.Options {
+		p.Options = append(p.Options, pickerRowJSON{Model: r.Model, Label: r.Label, Description: r.Description, BehavesAs: r.BehavesAs})
+	}
+	return p
 }
 
 // headerName is the name in a header.<Name> key.
@@ -454,6 +529,9 @@ type accountJSON struct {
 	Access             string            `json:"access"`
 	ClaudeLoginTrusted bool              `json:"claude_login_trusted"`
 	Models             map[string]string `json:"models"`
+	// ModelPicker is the account's model picker rows and mode; null for
+	// none.
+	ModelPicker *pickerJSON `json:"model_picker"`
 	// Headers are the names of the account's extra request headers, each
 	// a reference; never a value.
 	Headers []string `json:"headers"`
@@ -478,6 +556,7 @@ func describeAccount(a *account.Account, users []string, def bool) accountJSON {
 		Helper: optStr(a.Auth.Helper), Access: account.AccessAny,
 		ClaudeLoginTrusted: a.ClaudeLoginTrusted, Models: map[string]string{},
 		Headers: nonNil(a.HeaderNames()), UsedBy: nonNil(users), Default: def,
+		ModelPicker: accountPickerJSON(a),
 	}
 	if a.Listed() {
 		v.Access = account.AccessListed
@@ -554,8 +633,16 @@ func showAccounts(playbooksDir string, st *grammar.Stmt) error {
 		var models []string
 		for _, k := range account.ModelKeys {
 			if m, ok := v.Models[k]; ok {
+				// A row for the slot's model names it in the picker.
+				if r := list[0].Row(m); r != nil && r.Label != nil && *r.Label != "" {
+					m += " (" + *r.Label + ")"
+				}
 				models = append(models, k+" = "+m)
 			}
+		}
+		picker := "(none)"
+		if p := v.ModelPicker; p != nil {
+			picker = pickerLine(p)
 		}
 		printLabels([][2]string{
 			{"Name", v.Name},
@@ -567,6 +654,7 @@ func showAccounts(playbooksDir string, st *grammar.Stmt) error {
 			{"Access", v.Access},
 			{"Claude login trusted", fmt.Sprint(v.ClaudeLoginTrusted)},
 			{"Models", listOrNone(models)},
+			{"Model picker", picker},
 			{"Headers", listOrNone(headerSummary(list[0]))},
 			{"Used by", listOrNone(v.UsedBy)},
 			{"Default", yes},
@@ -634,12 +722,21 @@ func createAccountBlock(a *account.Account) createBlock {
 	for _, k := range account.ModelKeys {
 		add(k, a.ModelOf(k))
 	}
+	if a.Picker.Mode == account.PickerOnly {
+		add("model_picker.mode", account.PickerOnly)
+	}
 	for _, n := range a.HeaderNames() {
 		set = append(set, grammar.Var{Key: account.HeaderKeyPrefix + n, Ref: a.Headers[n]})
 	}
 	add("description", a.Description)
-	st := &grammar.Stmt{Verb: grammar.Create, Object: grammar.Account, Name: a.Name, OrReplace: true,
-		Clauses: []grammar.Clause{{Kind: grammar.SetAccount, Settings: set}}}
+	clauses := []grammar.Clause{{Kind: grammar.SetAccount, Settings: set}}
+	// The rows, in order: one ADD MODEL each, a field written only when the
+	// row has it.
+	for _, r := range a.Picker.Options {
+		clauses = append(clauses, grammar.Clause{Kind: grammar.AddModel, Names: []string{r.Model},
+			Row: &grammar.PickerRow{Model: r.Model, Label: r.Label, Description: r.Description, BehavesAs: r.BehavesAs}})
+	}
+	st := &grammar.Stmt{Verb: grammar.Create, Object: grammar.Account, Name: a.Name, OrReplace: true, Clauses: clauses}
 	text := st.Pretty() + ";"
 	if a.Identity != "" && shownLabel(a.Identity) == "" {
 		text = "-- ACCOUNT " + a.Name + ": its identity label is left out; it holds a character a terminal does not show as written\n" + text

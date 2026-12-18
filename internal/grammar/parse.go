@@ -180,7 +180,7 @@ var (
 	alterPlaybookStarters  = []string{"USE", "ADD", "DROP", "REPLACE", "SET", "BLOCK", "UNSET", "RENAME", "ALLOW", "DENY", "RESET"}
 	defaultsStarters       = []string{"USE", "ADD", "DROP", "REPLACE", "SET", "UNSET", "RESET"}
 	createPlaybookStarters = []string{"FROM", "BRANCH", "SUBDIR", "LINK", "SET", "RESET", "USE"}
-	accountStarters        = []string{"SET", "RESET"}
+	accountStarters        = []string{"SET", "RESET", "ADD", "DROP"}
 )
 
 var (

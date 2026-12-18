@@ -107,6 +107,44 @@ type Account struct {
 	// Headers are extra request headers, name -> secret reference
 	// (headers.go).
 	Headers map[string]string `toml:"headers,omitempty"`
+	// Picker is the account's model picker: the rows every launch on the
+	// account offers in the /model picker (SPEC.md, "Model picker").
+	Picker Picker `toml:"model_picker,omitempty"`
+}
+
+// Picker is an account's model picker: its rows, in order, and its mode.
+// Mode PickerOnly hides Claude Code's built-in rows when the playbook states
+// no mode of its own; "" (or PickerAppend) adds the rows after them.
+type Picker struct {
+	Mode    string     `toml:"mode,omitempty"`
+	Options []ModelRow `toml:"options,omitempty"`
+}
+
+// Picker modes.
+const (
+	PickerAppend = "append"
+	PickerOnly   = "only"
+)
+
+// ModelRow is one row of an account's model picker: a model id and,
+// optionally, the label and description the picker shows and the model it
+// behaves as. A field left out is nil; a row for a slot's model (opus_model,
+// …) also names that slot at launch (Render).
+type ModelRow struct {
+	Model       string  `toml:"model"`
+	Label       *string `toml:"label,omitempty"`
+	Description *string `toml:"description,omitempty"`
+	BehavesAs   *string `toml:"behaves_as,omitempty"`
+}
+
+// Row returns the account's picker row for a model id; nil for none.
+func (a *Account) Row(model string) *ModelRow {
+	for i := range a.Picker.Options {
+		if a.Picker.Options[i].Model == model {
+			return &a.Picker.Options[i]
+		}
+	}
+	return nil
 }
 
 // ModelKeys are the model keys, in the order SHOW CREATE writes them.
@@ -302,7 +340,39 @@ func (a *Account) Validate() error {
 	if a.ClaudeLoginTrusted && a.Provider != Gateway {
 		return errors.New("claude_login_trusted applies to a gateway account only")
 	}
+	if err := a.validatePicker(); err != nil {
+		return err
+	}
 	return a.validateHeaders()
+}
+
+// validatePicker checks the account's model picker: what ADD MODEL and SET
+// model_picker.mode take. Errors never quote a row's text.
+func (a *Account) validatePicker() error {
+	switch a.Picker.Mode {
+	case "", PickerAppend, PickerOnly:
+	default:
+		return errors.New("model_picker.mode takes 'only' or 'append'")
+	}
+	seen := map[string]bool{}
+	for _, r := range a.Picker.Options {
+		if r.Model == "" || strings.ContainsAny(r.Model, " \t\r\n\x00") {
+			return errors.New("a model picker row needs a model id, one word")
+		}
+		if seen[r.Model] {
+			return errors.New("two model picker rows name the same model: a row is keyed by its model id")
+		}
+		seen[r.Model] = true
+		for _, f := range []*string{r.Label, r.Description} {
+			if f != nil && strings.ContainsAny(*f, "\r\n\x00") {
+				return errors.New("a model picker row's label and description are one line each")
+			}
+		}
+		if b := r.BehavesAs; b != nil && (*b == "" || strings.ContainsAny(*b, " \t\r\n\x00")) {
+			return errors.New("a model picker row's behaves_as takes a model id, one word")
+		}
+	}
+	return nil
 }
 
 func authLabel(kind string) string {
@@ -439,6 +509,24 @@ func Write(dir string, a *Account) error {
 		b.WriteString("\n[headers]\n")
 		for _, h := range names {
 			fmt.Fprintf(&b, "%s = %s\n", manifest.QuoteTOML(h), manifest.QuoteTOML(a.Headers[h]))
+		}
+	}
+	// The model picker: its mode when it is 'only' (append is the default),
+	// then one table per row, in order. A field left out stays out; an empty
+	// one is written, as the statement gave it.
+	if a.Picker.Mode == PickerOnly {
+		b.WriteString("\n[model_picker]\nmode = \"only\"\n")
+	}
+	for _, r := range a.Picker.Options {
+		b.WriteString("\n[[model_picker.options]]\n")
+		line("model", r.Model)
+		for _, f := range []struct {
+			key string
+			v   *string
+		}{{"label", r.Label}, {"description", r.Description}, {"behaves_as", r.BehavesAs}} {
+			if f.v != nil {
+				fmt.Fprintf(&b, "%s = %s\n", f.key, manifest.QuoteTOML(*f.v))
+			}
 		}
 	}
 	return manifest.WritePrivate(path(dir, a.Name), []byte(b.String()), 0o600)

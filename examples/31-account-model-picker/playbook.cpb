@@ -1,0 +1,26 @@
+-- A gateway account whose provider serves open models under its own names.
+-- The slots (opus_model, ...) say what the aliases resolve to; the rows put
+-- the provider's models into /model, under labels, on every launch on the
+-- account, whichever playbook runs (SPEC.md, "Account model rows"). A row
+-- for a slot's model also names that slot: "Kimi K3", not "kimi-k3".
+CREATE OR REPLACE ACCOUNT open
+  SET provider = 'gateway', base_url = 'http://127.0.0.1:4000/v1', auth = 'none',
+      model = 'deepseek-v4-pro', opus_model = 'kimi-k3', sonnet_model = 'deepseek-v4-pro',
+      haiku_model = 'deepseek-v4-flash',
+      description = 'Open models through a router on this machine'
+  ADD MODEL 'kimi-k3' LABEL 'Kimi K3' DESCRIPTION 'Open weights, long context'
+  ADD MODEL 'deepseek-v4-pro' LABEL 'DeepSeek V4 Pro'
+  ADD MODEL 'deepseek-v4-flash' LABEL 'DeepSeek V4 Flash' DESCRIPTION 'Fast and cheap'
+  ADD MODEL 'glm-5.3' LABEL 'GLM 5.3'
+  ADD MODEL 'qwen-4-coder' LABEL 'Qwen 4 Coder' BEHAVES AS 'claude-sonnet-5-5';
+
+-- A playbook that names no account, with a row of its own. Run on the
+-- account (cpb run --account open agent) it offers its row first, then the
+-- account's; its own glm-5.3 row wins over the account's.
+CREATE OR ALTER PLAYBOOK agent SET launcher = '', login = 'isolated';
+ALTER PLAYBOOK agent ADD MODEL 'glm-5.3' LABEL 'GLM 5.3 (my pick)';
+
+-- A playbook whose launches run on the account by default.
+CREATE OR ALTER PLAYBOOK router-agent
+  SET launcher = '', login = 'isolated'
+  USE ACCOUNT open;

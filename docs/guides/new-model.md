@@ -47,8 +47,8 @@ or why it adds nothing.
 
 A launch gets no rows, and runs exactly as it would without them, when:
 
-- **It does not go to Anthropic's own API.** That is a gateway, a router or a cloud provider. There an alias means whatever the route maps it to.
-- **The playbook's picker is mode `only`.** It shows exactly its own rows.
+- **It does not go to Anthropic's own API.** That is a gateway, a router or a cloud provider. There an alias means whatever the route maps it to. Such an account can list its provider's models itself: [ADD MODEL on the account](accounts.md#the-providers-models-in-model).
+- **The picker is mode `only`:** the playbook's, or the account's when the playbook states no mode. It shows exactly its own rows.
 - **The playbook opts out:** `cpb ALTER PLAYBOOK <name> SET model_picker_defaults = 'excluded'`. `RESET model_picker_defaults` opts back in.
 - **The launch passes its own `--settings` to `claude`.** Claude Code takes one.
 
