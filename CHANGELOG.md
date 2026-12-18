@@ -1,6 +1,20 @@
 # Changelog
 
-## [Unreleased]
+## [v4.10.0] -- 2026-12-19
+
+v4.10.0 puts a provider's own models into `/model`. An account keeps model
+picker rows (`ALTER ACCOUNT <name> ADD MODEL '<id>' LABEL '<text>'`), and
+every launch on it offers them after the playbook's own rows, whichever
+playbook runs and however the account was chosen. A row for a slot's model
+names the slot, so `/model` shows "Kimi K3" where it showed `kimi-k3` with
+"Custom Opus model". A sandboxed launch now keeps the Claude Code login token
+on the host, behind the sandbox proxy, as it keeps an account's key. A linked
+playbook finds its macOS Keychain login; checking a `cpb:` secret on Linux
+never brings up the keyring's unlock prompt; `cpb update` removes its staged
+source on Ctrl-C, and its dry run compares without a second copy. The
+accounts guide shows an organization's playbook kept on its own accounts,
+example 30 gains one command that starts the translator and the session
+together, and smaller fixes cover table widths and large `packed-refs` files.
 
 ### Added
 

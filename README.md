@@ -55,12 +55,12 @@ cpb start /tmp/spike --delete                      # or a throwaway session in a
 
 ### Route one playbook to another model
 
-An account is one record: where requests go, how they authenticate, and the
-provider's model names. Every launch derives its address, key and models from
-one account, so an address never changes while its key stays behind.
+An account is one record: where requests go, how they authenticate, and the provider's model names.
+Every launch derives its address, key and models from one account, so an address never changes while its key stays behind.
 
 ```bash
 cpb CREATE ACCOUNT glm SET provider = gateway, base_url = http://localhost:8080/v1, auth = none, model = glm-5.3
+cpb "ALTER ACCOUNT glm ADD MODEL 'glm-5.3' LABEL 'GLM 5.3'"   # in /model on every launch on glm
 cpb CREATE PLAYBOOK glm SET login=isolated USE ACCOUNT glm
 cpb EXPLAIN PLAYBOOK glm      # Account: glm (gateway http://localhost:8080/v1, …)
 ```
@@ -126,7 +126,7 @@ cpb "SELECT name, envs, login FROM PLAYBOOKS"   # state as tables; add ClickHous
 
 ## Built to be relied on
 
-- **Tested on every change:** CI applies all 30 examples and, on Linux and macOS,
+- **Tested on every change:** CI applies all 31 examples and, on Linux and macOS,
   upgrades from the previous release and checks the state reads the same. A
   full arena regression runs on the exact commit each release is tagged from.
 - **Another Claude login never replaces yours:** cpb sets it aside rather
@@ -140,7 +140,7 @@ cpb "SELECT name, envs, login FROM PLAYBOOKS"   # state as tables; add ClickHous
 |---|---|
 | [Your first playbook.cpb](docs/tutorials/first-playbook.md) | create, route, run, export, apply elsewhere |
 | [Stack layers into an agent](docs/tutorials/stacked-agent.md) | base -> an agent -> a team layer, as recipes |
-| [Examples 01-30](examples/) | one `playbook.cpb` per idea, from a first playbook to sessions, the TUI, `cpb play`, accounts and labels, all applied in CI |
+| [Examples 01-31](examples/) | one `playbook.cpb` per idea, from a first playbook to sessions, the TUI, `cpb play`, accounts with their models and labels, all applied in CI |
 | [Ask in plain words](docs/guides/assistant.md) | `cpb ask "<request>"` shows the cpb command that does it |
 | [Guides](docs/README.md) · [SPEC.md](SPEC.md) | how-tos for every area · every statement, command, file and output format: the contract |
 | [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) | what changed in each release · development |
