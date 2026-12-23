@@ -29,7 +29,7 @@ Pages are grouped by what you came for:
 | [Query with SQL](guides/query-with-sql.md) | `cpb SELECT …`, and `cpb SHOW … --json` piped into `ch local` |
 | [Configure an agent](guides/configure-an-agent.md) | MCP servers, tools, status line, model, skills; one recipe for many targets |
 | [When a new model ships](guides/new-model.md) | aliases, the DEFAULTS model rows every launch offers, and pinned ids |
-| [The terminal UI](guides/tui.md) | `cpb tui`: browse playbooks, sessions and env sets; SHOW CREATE, copy, export, resume |
+| [The terminal UI](guides/tui.md) | `cpb tui`: live sessions and usage on one board; find anything; change playbooks, accounts, env sets and defaults with the plan first |
 | [Resume a session](guides/resume-a-session.md) | `SHOW SESSIONS`, `--resume` through a launcher, and the resume line a launch prints |
 | [Account failover](guides/account-failover.md) | a session at a usage limit moves to the next listed account by itself, in the same terminal |
 | [See how much of each account is used](guides/usage.md) | `SHOW USAGE`, the usage step in front of a playbook's status line, the `cpb` key a status line reads |

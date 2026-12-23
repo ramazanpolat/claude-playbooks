@@ -11,3 +11,6 @@ cpb SHOW ENVS --json | python3 -c 'import json,sys; e={x["name"]: x for x in jso
 cpb SHOW ACCOUNTS --json | python3 -c 'import json,sys; a={x["name"]: x for x in json.load(sys.stdin)}; assert a["proxy"]["used_by"] == ["browsed"], a'
 cpb SHOW SESSIONS --json | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
 cpb SHOW CREATE PLAYBOOK browsed --skip-secrets | grep -q "SET statusline.command = 'echo browsed', statusline.refresh = 10"
+# The change the README makes, as the TUI plans it: on stdin, nothing written.
+echo "ALTER PLAYBOOK browsed USE ENV '';" | cpb APPLY /dev/stdin --dry-run --json | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p["ok"] and p["statements"][0]["verdict"] == "changed", p'
+cpb SHOW PLAYBOOK browsed --json | python3 -c 'import json,sys; assert json.load(sys.stdin)["envs"] == ["tools"]'

@@ -437,18 +437,20 @@ echo playbook-fields-ok'''
 contains = "playbook-fields-ok"
 
 [[verify.commands]]
-# cpb tui v1 (v3.25.0), read-only, on the real binary under a pty (script,
-# 120x40; the scenario's earlier checks leave many playbooks, so each step
+# cpb tui on the real binary under a pty (script, 120x40; the scenario's
+# earlier checks leave many playbooks, so each step goes to Playbooks, 2, and
 # filters to its own first): no cpb command queries the terminal or stalls at startup (the
 # regression guard: SHOW, a launcher-style run, bare cpb); off a terminal
 # tui refuses; bare cpb's hint appears on a terminal only; it draws the
-# playbooks and a live session, exits 0 and leaves the alternate screen;
+# playbooks and a live session (the first view), exits 0 and leaves the alternate screen;
 # killed mid-draw by SIGTERM, SIGHUP or SIGINT it gives the terminal back
 # (stty: icanon and echo); a plaintext credential never appears, a
-# reference does; browsing (SHOW CREATE, copy) writes nothing; e exports
+# reference does; browsing (SHOW CREATE, copy) and a plan left with esc write
+# nothing; a statement applied after its plan is, and a playbook is dropped
+# only once its name is typed; e exports
 # SHOW CREATE --skip-secrets as <name>.cpb and asks before replacing one (a
-# typed y); Sessions says where past sessions are, and R and enter there
-# launch nothing.
+# typed y); help says where past sessions are, and no key there launches
+# anything.
 command = '''
 P="$HOME/.claude-playbooks"; W="$HOME/tuiw"; K="$HOME/tuifk"; mkdir -p "$W" "$K" && W="$(cd "$W" && pwd -P)"
 LS=88888888-aaaa-4aaa-8aaa-888888888882; CAN=sk-arena-canary-4b9e00000000000000000000
@@ -468,14 +470,17 @@ if cpb tui < /dev/null > "$HOME/tui.off" 2>&1; then echo tui-offtty-ran; exit 1;
 cpb > "$HOME/bare.off" 2>&1; ! grep -q "cpb tui" "$HOME/bare.off" || { echo tui-bare-hint-offtty; exit 1; }
 tty_ "stty cols 120 rows 40 2>/dev/null; cpb" 2>&1 | tr -d '\r' > "$HOME/bare.tty"; [ "$(grep -v '^$' "$HOME/bare.tty" | tail -1)" = "Browse and manage them: cpb tui" ] || { echo tui-bare-hint-wrong; exit 1; }
 B="$(sum)"
-drive "$HOME/t1" '/tuia\r' _ q; grep -qF tuia "$HOME/t1.txt" && grep -qF '[?1049l' "$HOME/t1.txt" && { [ "$(cat "$HOME/t1.rc")" = 0 ] || ! script --version >/dev/null 2>&1; } || { echo tui-draw-wrong; exit 1; }
-drive "$HOME/t2" 2 _ '/tuia\r' _ q; grep -qF "$LP" "$HOME/t2.txt" || { echo tui-sessions-wrong; exit 1; }
-drive "$HOME/t3" '/tuia\r' _ '\r' _ 3 _ c _ y _ '\033' _ q; grep -qF "keychain:ok/arena-tui" "$HOME/t3.txt" && grep -qF "(redacted" "$HOME/t3.txt" && ! grep -rqF "$CAN" "$HOME/t1.txt" "$HOME/t2.txt" "$HOME/t3.txt" || { echo tui-secret-wrong; exit 1; }
+drive "$HOME/t1" 2 _ '/tuia\r' _ q; grep -qF tuia "$HOME/t1.txt" && grep -qF '[?1049l' "$HOME/t1.txt" && { [ "$(cat "$HOME/t1.rc")" = 0 ] || ! script --version >/dev/null 2>&1; } || { echo tui-draw-wrong; exit 1; }
+drive "$HOME/t2" '/tuia\r' _ q; grep -qF "$LP" "$HOME/t2.txt" || { echo tui-sessions-wrong; exit 1; }
+drive "$HOME/t3" 2 _ '/tuia\r' _ o _ c _ y _ '\033' _ '\033' _ : 'SET VAR TUI_SET=1' '\r' _ '\033' _ '\033' _ q; grep -qF "TUI_SET" "$HOME/t3.txt" || { echo tui-plan-not-shown; exit 1; }; grep -qF "keychain:ok/arena-tui" "$HOME/t3.txt" && grep -qF "(redacted" "$HOME/t3.txt" && ! grep -rqF "$CAN" "$HOME/t1.txt" "$HOME/t2.txt" "$HOME/t3.txt" || { echo tui-secret-wrong; exit 1; }
 [ "$(sum)" = "$B" ] || { echo tui-wrote-something; exit 1; }
-drive "$HOME/t4" '/tuia\r' _ e _ q; cpb SHOW CREATE PLAYBOOK tuia --skip-secrets > "$HOME/tuia.want" && cmp -s "$W/tuia.cpb" "$HOME/tuia.want" && [ "$(ls -A "$W")" = tuia.cpb ] || { echo tui-export-wrong; exit 1; }
-printf 'mine\n' > "$W/tuia.cpb"; drive "$HOME/t5" '/tuia\r' _ e _ n _ q; [ "$(cat "$W/tuia.cpb")" = mine ] || { echo tui-export-overwrote; exit 1; }
-drive "$HOME/t6" '/tuia\r' _ e _ y _ q; cmp -s "$W/tuia.cpb" "$HOME/tuia.want" || { echo tui-export-y-wrong; exit 1; }
-rm -f "$K/log"; drive "$HOME/t7" 2 _ R _ '\r' _ q; grep -qF "past sessions: <launcher> --resume" "$HOME/t7.txt" && ! test -e "$K/log" && { [ "$(cat "$HOME/t7.rc")" = 0 ] || ! script --version >/dev/null 2>&1; } || { echo tui-past-sessions-wrong; exit 1; }
+drive "$HOME/t4" 2 _ '/tuia\r' _ e _ q; cpb SHOW CREATE PLAYBOOK tuia --skip-secrets > "$HOME/tuia.want" && cmp -s "$W/tuia.cpb" "$HOME/tuia.want" && [ "$(ls -A "$W")" = tuia.cpb ] || { echo tui-export-wrong; exit 1; }
+printf 'mine\n' > "$W/tuia.cpb"; drive "$HOME/t5" 2 _ '/tuia\r' _ e _ n _ q; [ "$(cat "$W/tuia.cpb")" = mine ] || { echo tui-export-overwrote; exit 1; }
+drive "$HOME/t6" 2 _ '/tuia\r' _ e _ y _ q; cmp -s "$W/tuia.cpb" "$HOME/tuia.want" || { echo tui-export-y-wrong; exit 1; }
+rm -f "$K/log"; drive "$HOME/t7" '\r' _ '\033' _ '?' _ '\033' _ q; grep -qF "<launcher> --resume" "$HOME/t7.txt" && ! test -e "$K/log" && { [ "$(cat "$HOME/t7.rc")" = 0 ] || ! script --version >/dev/null 2>&1; } || { echo tui-past-sessions-wrong; exit 1; }
+drive "$HOME/t8" 2 _ '/tuia\r' _ : 'SET VAR TUI_SET=1' '\r' _ '\r' _ q; cpb SHOW PLAYBOOK tuia --json | tr -d ' \n' | grep -qF '{"key":"TUI_SET","value":"1"' || { echo tui-edit-wrong; exit 1; }
+cpb CREATE PLAYBOOK tuidrop SET launcher = '' >/dev/null; drive "$HOME/t9" 2 _ '/tuidrop\r' _ : '\025DROP PLAYBOOK tuidrop\r' _ '\r' _ '\033' _ '\033' _ q; [ -d "$P/tuidrop" ] || { echo tui-dropped-unasked; exit 1; }
+drive "$HOME/t10" 2 _ '/tuidrop\r' _ : '\025DROP PLAYBOOK tuidrop\r' _ 'tuidrop' '\r' _ q; [ ! -d "$P/tuidrop" ] || { echo tui-drop-wrong; exit 1; }
 echo tui-ok'''
 contains = "tui-ok"
 
