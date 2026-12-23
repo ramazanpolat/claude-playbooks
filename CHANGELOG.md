@@ -1,6 +1,12 @@
 # Changelog
 
-## [Unreleased]
+## [v4.11.0] -- 2026-12-24
+
+v4.11.0 is a new `cpb tui`. It opens on the live sessions, the ones that need a
+look first, with each account's usage on top, and it changes things: pick an
+object, pick what to do, read the plan, press `enter`. One line finds anything.
+The number keys moved, and `enter` opens a menu where it opened the detail.
+Nothing outside `cpb tui` changes.
 
 ### Added
 
