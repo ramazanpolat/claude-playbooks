@@ -1,123 +1,154 @@
 # The terminal UI
 
-`cpb tui` shows your playbooks, their sessions, env sets and defaults on
-one screen, with the command that resumes each session. It is a view of
-the grammar: every screen is a `cpb … --json` statement, named on its last
-line. v1 only reads.
+`cpb tui` shows who is working, who is stopped at a usage limit and how much
+each account has left, and changes playbooks, accounts, env sets and defaults
+without a statement to remember. It is a view of the grammar: every screen is
+a `cpb SHOW …` you could run, and every change is a statement you see first.
 
 ```
 cpb tui
 ```
 
-## Playbooks
+## The board
 
 ```
- cpb  [1 Playbooks]  2 Sessions   3 Env sets   4 Defaults   5 Log        ? help
+  Sessions 7  Playbooks 3  Accounts 4  Env sets 3  Defaults  Log       by state
+
+  home            3 live  5h ━━━─────  41% 2h 00m   7d ━━━━━━──  72% 3d 0h
+  work            3 live  5h ━━──────  26% 1h 20m   7d ━━━━━━━━ 100% 3d 0h
+  gateway         1 live  no usage reported
 ────────────────────────────────────────────────────────────────────────────────
-  NAME    LAUNCHER  VERSION  ENV SETS  LOGIN     SESSIONS  MODEL
-▸ alpha   al        v1.2.0   -         shared    1         claude-opus-5-5
-  router  rt        -        proxy     isolated  1         glm-5.3
+  Stopped at a limit 1
+▌ ■ release notes                 alpha         work         app          limit
+  Working 2
+  ● translate the guide           router        gateway      docs           now
+  ● chapter two                   writer        home         book           now
+  Idle under an hour 1
+  ○ outline                       writer        home         book           28m
+  Idle today 1
+  □ fix the login test            alpha         work         app             3h
+  Quiet for a day or more 2  folded
+
 
 ────────────────────────────────────────────────────────────────────────────────
- 2 playbooks · 2 live sessions · read 0s ago
- enter open  s sessions  c SHOW CREATE  e export  y copy  / filter  q quit
-reads: cpb SHOW PLAYBOOKS --json · cpb SHOW SESSIONS --json
+  release notes  limit resets in 3d 0h
+  work, Opus 5.5, ~/DEV/app
+  ttys039, pid 40049, started 2d ago
+  cd '/home/me/DEV/app' && al --resume bfb2d221-403f-46da-8216-e39b2a71dae9
+ enter act  f find  g group  space fold  y copy resume        cpb SHOW SESSIONS
 ```
 
-- **LOGIN** is the kind of login: `shared` with `~/.claude`, `isolated`, or
-  `sandbox`. It is never a value.
-- **SESSIONS** counts the live Claude Code sessions.
-- **Opening a playbook.** `enter` opens it, `s` shows its sessions, and `/`
-  filters the list.
-- **Narrow terminals.** Columns drop in order (version, model, launcher),
-  so the name stays.
-
-## A playbook
-
-`enter` opens the tabs: Overview, Env, Vars, Plugins, MCP, Skills, Status
-line, Model and Sessions. `←→` or `1`–`9` switch between them.
-
-```
- cpb   1 Playbooks   2 Sessions   3 Env sets   4 Defaults   5 Log        ? help
-────────────────────────────────────────────────────────────────────────────────
- router  (launcher rt · ~/.claude-playbooks/router)
-  Overview  Env [Vars] Plugins  MCP  Skills  Status line  Model  Sessions
-
-  effective at launch, from EXPLAIN
-  KEY                   VALUE / REF                  LAYER
-  X                     1                            defaults base
-  EDITOR                vim                          env tools
-  GH_TOKEN              FROM 'keychain:gh-token'     env tools
-  OPENAI_API_KEY        (redacted, plaintext)        playbook
-  MY_FLAG               1                            playbook
-
-────────────────────────────────────────────────────────────────────────────────
- 2 playbooks · 2 live sessions · read 0s ago
- ←→/1-9 tab  c SHOW CREATE  e export .cpb  y copy  r refresh  esc back  q quit
-reads: cpb SHOW PLAYBOOK router --json · cpb EXPLAIN PLAYBOOK router --json
-```
-
-- **Vars** shows the variables in effect at launch, with the layer each
-  comes from (`EXPLAIN PLAYBOOK --json`).
-- **A reference is shown as the reference.** A plaintext credential shows
-  as `(redacted, plaintext)`. No screen ever holds a secret value, since
-  cpb has withheld it before the TUI reads it.
-
-## Sessions
-
-```
- cpb   1 Playbooks  [2 Sessions]  3 Env sets   4 Defaults   5 Log        ? help
-────────────────────────────────────────────────────────────────────────────────
-  PLAYBOOK  ACCOUNT      PID    TTY      STATUS    AGE  CWD
-▸ alpha     claude-work  59735  ttys039  limit 7d  9h   ~/DEV/app
-  router    router       21452  -        idle      2d   ~/DEV/app
-
-────────────────────────────────────────────────────────────────────────────────
- 2 playbooks · 2 live sessions · read 0s ago
- y copy resume  / filter  r refresh  q quit  past sessions: <launcher> --resume
-reads: cpb SHOW SESSIONS --json
-```
-
-- **Where each one is running:** the account it runs on (for a session cpb
-  launched), the pid, the terminal (TTY), how long it has run, when it last
-  did something, its model and its folder. A wider terminal shows every
-  column; a narrow one drops the kind, last activity and model first.
-- **Who is stopped:** STATUS reads `limit 5h` or `limit 7d` while a session
-  is stopped at a usage limit, until the limit resets.
-- **The list refreshes** every 5 seconds while it is on screen.
+- **The accounts in use** are on top: how much of the 5-hour and the weekly
+  allowance is used, and when each resets. A wider terminal also says when one
+  is about to run out at the pace so far, `week runs out in ~1d 13h`.
+- **The sessions** are sorted by what needs you: `■` stopped at a limit, `●`
+  working, `○` idle, `·` quiet for a day or more. `□` is an idle one whose
+  account is at a limit, so it could not go on if you asked.
+- **Everything about the selected one** is under the list, or beside it on a
+  wide terminal. `o` opens all of it.
+- **`g`** groups by account, playbook or folder instead, and `space` folds a
+  group.
 - **`y` copies the command that resumes a session** once it ends, from any
-  folder: `cd '<folder>' && <launcher> --resume <id>`. A running session is
-  not resumed, since two processes on one session corrupt it.
-- **Past sessions** are in Claude Code's own picker: `<launcher> --resume`
-  in the folder they ran in.
+  folder. A running session is not resumed, since two processes on one session
+  corrupt it. Past sessions are in Claude Code's own picker: `<launcher>
+  --resume` in the folder they ran in.
+
+`1` to `6` are the other views: Playbooks, Accounts, Env sets, Defaults, and a
+Log of what you changed, copied and exported.
+
+## Find anything
+
+`f` opens one line that everything answers:
+
+| Type | To get |
+|---|---|
+| `rout` | the sessions, playbooks, accounts and env sets with that in their name |
+| `is:limit`, `is:working @claude-work` | the sessions in that state, on that account |
+| `alpha model` | what you can do: change alpha's model |
+
+`enter` goes there, or starts the action.
+
+## Change something
+
+`enter` lists what can be done with the selection:
+
+```
+╭──────────────────────────────────────────────────────────────────────────╮
+│  alpha                                                                   │
+│                                                                          │
+│  ▌ 1  Accounts                 work                                      │
+│    2  Model                    Opus 5.5                                  │
+│    3  Env sets                 none                                      │
+│    4  Variables                none of its own                           │
+│    5  Settings                 launcher, login, agent, status line       │
+│    6  Rename                                                             │
+│    7  Type another change                                                │
+│    8  Show it as statements                                              │
+│    9  Export it as alpha.cpb                                             │
+│       Drop it…                                                           │
+│                                                                          │
+│  enter choose   esc close                                                │
+╰──────────────────────────────────────────────────────────────────────────╯
+```
+
+Pick, reorder or fill in what it asks, and the statement comes back with cpb's
+own plan for it:
+
+```
+╭──────────────────────────────────────────────────────────────────────────╮
+│  ALTER PLAYBOOK alpha USE ACCOUNT work, gateway                          │
+│                                                                          │
+│  Accounts now    work                                                    │
+│  Accounts after  work, gateway                                           │
+│                                                                          │
+│  Changes playbook alpha.                                                 │
+│  Live sessions keep what they started with until relaunched (3 now).     │
+│                                                                          │
+│  enter apply   y copy the statement   esc back                           │
+╰──────────────────────────────────────────────────────────────────────────╯
+
+```
+
+- **Nothing has happened yet.** `enter` applies it, `esc` goes back and keeps what
+  you typed, `y` copies the statement for a script.
+- **When cpb refuses**, its reason is there instead, and there is nothing to
+  apply.
+- **Live sessions keep what they started with.** A new account, model or
+  variable reaches them when they are relaunched.
+- **Deleting a playbook** deletes its history too, so it asks for the name.
+- **`n`** makes a new playbook, account or env set.
+- **`:`** takes a statement as you would type it after `cpb`, with the same plan
+  before it runs. What the menus do not cover, such as plugins and MCP servers,
+  is done here. `INCLUDE` is not taken: run a file with `cpb APPLY`.
+
+## Secrets
+
+- **Stored secrets are never shown.** cpb withholds them before the TUI reads
+  anything: a reference shows as the reference, a plaintext credential as
+  `(redacted, plaintext)`.
+- **Set a secret as a reference**, such as `keychain:gh-token`. If you type the
+  secret itself, it is masked as you type, and the form asks for a reference.
+- **An account's identity label** is left out, so a shared screen does not show
+  an e-mail address. The file `e` exports has it.
 
 ## Take it with you
 
 | Key | What |
 |---|---|
-| `y` | copy the statement behind the selection (`SHOW PLAYBOOK router`), or a session's resume command |
+| `y` | copy a session's resume command, or the statement that shows the selection |
 | `c` | show the selection's `SHOW CREATE`, without secrets; `y` there copies the text |
 | `e` | write that text as `<name>.cpb` in this folder, a recipe `cpb APPLY` re-applies; an existing file is replaced only after a typed `y` |
 
-## Env sets and defaults
-
-- **`3` lists the env sets.** They are also called env sets, and are
-  stored in `~/.claude-playbooks/.env-sets/`. The list shows their
-  variables, which playbooks use them, and which one is a default.
-- **`4` shows `DEFAULTS`:** the env sets layered under every playbook, and
-  the secret helper.
-
 ## Good to know
 
-- **It needs a terminal.** In a script, use the statements it names:
-  `cpb SHOW … --json`, `cpb SELECT …`.
-- **It gives the terminal back** however it ends: `q`, Ctrl-C, a kill, or
-  a crash.
-- **`NO_COLOR`** turns off its only attributes: reverse video and dim.
+- **`?`** lists every key.
+- **It needs a terminal.** In a script, use the statement a screen names at the
+  right of its last line, with `--json`, or `cpb SELECT …`.
+- **It gives the terminal back** however it ends: `q`, Ctrl-C, a kill, or a
+  crash.
+- **Colours** follow your terminal's background. With `NO_COLOR` there are none,
+  and the marks and words still say everything.
 - **Plain `cpb`** in a terminal ends with the hint `Browse and manage them:
   cpb tui`.
-- **v2 will change things.** Attaching an env set, setting a variable and
-  the rest will each be shown as the statement it runs, planned with
-  `APPLY --dry-run --json`, and confirmed.
 
 Reference: [cpb tui](../../SPEC.md#cpb-tui).

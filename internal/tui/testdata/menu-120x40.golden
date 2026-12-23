@@ -1,0 +1,40 @@
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ alpha               work          Opus 5.5      ■1 ○1 ·1            │ alpha  v1.2.0
+  writer              home                        ●1 ○1 ·1            │ Day-to-day work
+  router              gateway       glm-5.3       ●1                  │
+                                                                      │ Launcher       al
+                                                                      │ Account        work
+                                                                      │ Model          Opus 5.5
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │  alpha                                                                   │
+                      │                                                                          │
+                      │  ▌ 1  Accounts                 work                                      │
+                      │    2  Model                    Opus 5.5                                  │                  39m
+                      │    3  Env sets                 none                                      │                   3h
+                      │    4  Variables                none of its own                           │                   2d
+                      │    5  Settings                 launcher, login, agent, status line       │
+                      │    6  Rename                                                             │
+                      │    7  Type another change                                                │
+                      │    8  Show it as statements                                              │
+                      │    9  Export it as alpha.cpb                                             │
+                      │       Drop it…                                                           │
+                      │                                                                          │
+                      │  enter choose   esc close                                                │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+

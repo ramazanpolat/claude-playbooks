@@ -1,0 +1,40 @@
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  base               1 variable    every playbook                     │ proxy
+▌ proxy              2 variables   1 playbook     LLM proxy           │ LLM proxy
+  tools              1 variable    0 playbooks    Paths of the tools  │
+                                                                      │ Used by        router
+                                                                      │
+                                                                      │ 2 variables
+                                                                      │ ANTHROPIC_BASE_URL  http://localhost:8080/v1
+                      ╭──────────────────────────────────────────────────────────────────────────╮ 'keychain:proxy-toke…
+                      │  Variable of proxy                                                       │
+                      │  A secret is a reference, such as keychain:name; blocked removes it      │
+                      │  even if the shell sets it.                                              │
+                      │                                                                          │
+                      │  ▌ Name         ▏                                                        │
+                      │    Set it as a  [value] secret reference  blocked                        │
+                      │    Value                                                                 │
+                      │                                                                          │
+                      │  ↑↓ field   enter go on   esc back                                       │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+

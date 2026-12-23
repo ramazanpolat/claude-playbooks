@@ -120,7 +120,7 @@ cpb SHOW USAGE                                     # each account: how much of i
 cpb run --label task=review work                   # a label for this session: SHOW SESSIONS and the status line show it
 cpb "ALTER DEFAULTS SET failover = 'on', failover_accounts = ['claude-work', 'claude-home']"   # at a usage limit, a session moves on by itself
 cpb run work --continue                            # this folder's latest, in its playbook; never one live elsewhere
-cpb tui                                            # browse playbooks, sessions and env sets; never shows a secret
+cpb tui                                            # live sessions, usage per account, and every change with its plan first
 cpb "SELECT name, envs, login FROM PLAYBOOKS"   # state as tables; add ClickHouse for full SQL
 ```
 

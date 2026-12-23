@@ -1,0 +1,40 @@
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  home             5h ━━━─────  41% 7d ━━━━━━──  72%  ●1 ○1 ·1        │ work
+▌ work             5h ━━──────  26% 7d ━━━━━━━━ 100%  ■1 ○1 ·1        │ Paid by work
+  gateway          no usage reported                   ●1             │
+  spare            no usage seen yet                                  │ 5 hours        ━━━━─────────────  26%  1h 20m
+                                                                      │ Week           ━━━━━━━━━━━━━━━━━ 100%  3d 0h
+                                                                      │                used up
+                                                                      │ Seen           2m ago
+                                                                      │
+                                                                      │ Provider       anthropic
+                                                                      │ Credential     claude token from keychain:work
+                                                                      │ Used by        alpha
+                                                                      │
+                                                                      │ 3 live sessions
+                                                                      │ ■ release notes                             39m
+                                                                      │ □ fix the login test                         3h
+                                                                      │ □ site                                       2d
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+ enter act  n new  o open  f find  / filter  c as statements  ? help  q quit                          cpb SHOW ACCOUNTS

@@ -1,0 +1,24 @@
+  Sessions 7  Playbooks 3  Accounts 4  Env sets 3  Defaults  Log
+────────────────────────────────────────────────────────────────────────────────
+  base               1 variable    every playbook
+▌ proxy              2 variables   1 playbook     LLM proxy
+  tools              1 variable    0 playbooks    Paths of the tools
+  ╭──────────────────────────────────────────────────────────────────────────╮
+  │  DROP ENV proxy                                                          │
+  │                                                                          │
+  │  Used by  router                                                         │
+  │                                                                          │
+  │  env set "proxy" is used by router                                       │
+  │                                                                          │
+  │  esc back                                                                │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+  proxy  LLM proxy
+  Used by        router
+  2 variables
+  ANTHROPIC_BASE_URL  http://localhost:8080/v1
+

@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`cpb tui` changes things.** `enter` on a playbook, an account, an env set or
+  the defaults lists what can be done with it: accounts, model, env sets,
+  variables, settings, rename, drop. `n` makes a new one, and `:` takes any
+  statement. Each change is one statement of the grammar: the TUI shows it
+  with the plan `APPLY --dry-run` gives, and applies it on `enter`. Deleting a
+  playbook takes its name, typed. A credential typed by mistake is masked, and
+  the forms ask for a reference instead.
+- **A finder in `cpb tui`** (`f`): sessions, playbooks, accounts, env sets and
+  actions from one line, with `is:working` and `@<account>` for sessions.
+- **An Accounts view in `cpb tui`**, with each account's usage, how long it
+  lasts at the pace so far, and its sessions. It replaces the Usage view.
+
+### Changed
+
+- **`cpb tui` opens on the live sessions**, sorted by what needs a look: stopped
+  at a usage limit, working, idle, quiet. The accounts they run on are on top,
+  with a gauge for each allowance. It uses colour, picked for the terminal's
+  background; `NO_COLOR` takes it out and loses nothing. **The number keys
+  moved:** `1` Sessions, `2` Playbooks, `3` Accounts, `4` Env sets, `5` Defaults,
+  `6` Log. `enter` now opens the menu, and `o` the whole detail.
+
 ## [v4.10.0] -- 2026-12-19
 
 v4.10.0 puts a provider's own models into `/model`. An account keeps model

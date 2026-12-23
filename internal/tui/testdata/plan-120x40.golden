@@ -1,0 +1,40 @@
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ alpha               work          Opus 5.5      ■1 ○1 ·1            │ alpha  v1.2.0
+  writer              home                        ●1 ○1 ·1            │ Day-to-day work
+  router              gateway       glm-5.3       ●1                  │
+                                                                      │ Launcher       al
+                                                                      │ Account        work
+                                                                      │ Model          Opus 5.5
+                                                                      │ Login          shared
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │  ALTER PLAYBOOK alpha USE ACCOUNT work, gateway                          │
+                      │                                                                          │
+                      │  Accounts now    work                                                    │                  39m
+                      │  Accounts after  work, gateway                                           │                   3h
+                      │                                                                          │                   2d
+                      │  Changes playbook alpha.                                                 │
+                      │  Live sessions keep what they started with until relaunched (3 now).     │
+                      │                                                                          │
+                      │  enter apply   y copy the statement   esc back                           │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+

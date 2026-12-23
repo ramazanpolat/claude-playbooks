@@ -13,9 +13,12 @@ import (
 // the terminal however the program ends: a quit, a panic, SIGINT (an
 // interrupt) or SIGTERM (a quit). SIGHUP, which it leaves to the default
 // action, is handled here as a quit, so a closed terminal window or a kill
-// -HUP also restores the terminal and runs the deferred cleanup.
+// -HUP also restores the terminal and runs the deferred cleanup. A statement
+// being applied when the program ends runs to its end first.
 func Run(o Options) error {
-	return runProgram(tea.NewProgram(New(fromEnv(o, os.Getenv))))
+	m := New(o)
+	defer m.busy.Wait()
+	return runProgram(tea.NewProgram(m))
 }
 
 func runProgram(p *tea.Program) error {

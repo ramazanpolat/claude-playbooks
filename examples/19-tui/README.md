@@ -9,33 +9,37 @@ cpb tui
 
 | Key | Screen | The statement behind it |
 |---|---|---|
-| `1` | Playbooks | `cpb SHOW PLAYBOOKS --json` (and `SHOW SESSIONS` for the session counts) |
-| `enter` | a playbook's tabs | `cpb SHOW PLAYBOOK browsed --json`; the Vars tab: `cpb EXPLAIN PLAYBOOK browsed --json` |
-| `2` | Sessions | `cpb SHOW SESSIONS --json` |
-| `3` | Env sets | `cpb SHOW ENVS --json` |
-| `4` | Defaults | `cpb SHOW DEFAULTS --json` |
-| `c` | the selection's text | `cpb SHOW CREATE PLAYBOOK browsed --skip-secrets` |
+| `1` | the live sessions, by state, under their accounts' usage | `cpb SHOW SESSIONS`, `cpb SHOW USAGE` |
+| `2` | Playbooks | `cpb SHOW PLAYBOOKS` |
+| `3` | Accounts | `cpb SHOW ACCOUNTS`, `cpb SHOW USAGE` |
+| `4` | Env sets | `cpb SHOW ENVS` |
+| `5` | Defaults | `cpb SHOW DEFAULTS` |
+| `o` | all of the selection; for a playbook, the variables a launch gets | `cpb EXPLAIN PLAYBOOK browsed` |
+| `c` | the selection as statements | `cpb SHOW CREATE PLAYBOOK browsed --skip-secrets` |
 
-- **Nothing new.** The TUI adds nothing the statements do not print. Each
-  screen names its statement on its last line.
-- **Take what you see with you.**
-  - `y` copies the statement, or on Sessions the command that resumes the
-    session once it ends.
-  - `e` writes the SHOW CREATE text as `browsed.cpb` in this folder. It
-    asks before replacing a file.
-- **Past sessions** are in Claude Code's own picker, `<launcher> --resume`,
-  as the Sessions footer says.
-
-**v1 only reads.** Changing a playbook is still a statement, for example:
+**Change it from there.** Press `2`, then `enter` on `browsed`, choose **Env
+sets**, press `space` on `tools` to take it off and `enter`. The box shows the
+statement and what cpb says it would do:
 
 ```
-cpb ALTER PLAYBOOK browsed DROP ENV tools
+ALTER PLAYBOOK browsed USE ENV ''
+
+Env sets now    tools
+Env sets after  none
+
+Changes playbook browsed.
 ```
 
-v2 will build such statements from the screens, show them, and run them
-through `APPLY --dry-run --json` before applying.
+`enter` applies it, `esc` goes back. The same line works in a script: `cpb "ALTER
+PLAYBOOK browsed USE ENV ''"`.
+
+**Take what you see with you.**
+- `y` copies the statement, or on Sessions the command that resumes the
+  session once it ends.
+- `e` writes the SHOW CREATE text as `browsed.cpb` in this folder. It
+  asks before replacing a file.
 
 The `.check` cannot open a terminal in CI. It checks the refusal off a
-terminal, and each screen's statement against this recipe.
+terminal, each screen's statement, and the plan of the change above.
 
 Reference: [cpb tui](../../SPEC.md#cpb-tui).

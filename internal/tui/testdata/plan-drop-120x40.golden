@@ -1,0 +1,40 @@
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ alpha               work          Opus 5.5      ■1 ○1 ·1            │ alpha  v1.2.0
+  writer              home                        ●1 ○1 ·1            │ Day-to-day work
+  router              gateway       glm-5.3       ●1                  │
+                                                                      │ Launcher       al
+                                                                      │ Account        work
+                                                                      │ Model          Opus 5.5
+                                                                      │ Login          shared
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │  DROP PLAYBOOK alpha                                                     │
+                      │                                                                          │
+                      │  Deletes playbook alpha.                                                 │                  39m
+                      │  Deletes ~/.claude-playbooks/alpha, 48.2 MB, its history with it. This   │                   3h
+                      │  cannot be undone.                                                       │                   2d
+                      │  3 live sessions of alpha would lose its files.                          │
+                      │                                                                          │
+                      │  Type alpha to delete: ▏                                                 │
+                      │                                                                          │
+                      │  enter delete, once typed   esc back                                     │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+

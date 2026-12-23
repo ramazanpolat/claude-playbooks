@@ -4287,38 +4287,94 @@ error. A session's own exit code passes through.
 
 ### `cpb tui`
 
-`cpb tui` is a terminal UI over this grammar. It only reads: it browses,
-shows `SHOW CREATE`, copies statements and commands, and exports a `.cpb`.
+`cpb tui` is a terminal UI over this grammar: a board of the live sessions
+and the accounts they run on, everything else cpb manages, and the changes to
+it, each made by a statement.
 
-**A front-end, not a second engine.**
-- **Reads.** Everything on screen is a statement's `--json` output. cpb
-  runs its own binary for each read, and the TUI parses that output and
-  nothing else.
-- **The statement behind each screen** is named on its last line, for
-  example `reads: cpb SHOW SESSIONS --json`, so anything seen can be
+**A front-end, not a second engine.** cpb runs its own binary for each read
+and each change.
+- **Reads.** Everything on screen is a statement's `--json` output, and
+  nothing else. The statement behind a screen is named at the right of its
+  last line, for example `cpb SHOW SESSIONS`, so anything seen can be
   scripted.
-- **What it can do.** Only what the grammar can. It changes no state. Its
-  only write is the `.cpb` file `e` exports.
+- **Changes.** Each is one statement of this grammar, which the TUI writes
+  from a menu, a list or a form, or the user types. Its plan is shown before
+  it runs (below). What the grammar refuses, the TUI cannot do.
+- **Its other writes** are the `.cpb` file `e` exports and the clipboard.
 
-**Views** (`1`–`6`):
+**Views** (`1`–`6`, `tab`):
 
 | View | Reads | Shows |
 |---|---|---|
-| Playbooks | `SHOW PLAYBOOKS --json`, `SHOW SESSIONS --json` | name, launcher, version, env sets, login kind (`shared`, `isolated`, `sandbox`), live-session count, model |
-| a playbook (`enter`) | `SHOW PLAYBOOK`, `EXPLAIN PLAYBOOK --json` | tabs: Overview, Env, Vars (effective, with the layer each comes from), Plugins, MCP, Skills, Status line, Model (the picker), Sessions |
-| Sessions | `SHOW SESSIONS --json` | playbook, account, pid, tty, kind, status (the limit a session is stopped at, if any), age, last active, model, folder; the footer says where past sessions are, `past sessions: <launcher> --resume` |
-| Usage (`6`) | `SHOW USAGE --json` | per allowance: sessions, at limit, 5-hour and weekly used and when each resets, how old the figure is; re-read every 5 s while it is up |
-| Env sets | `SHOW ENVS --json` | the env sets: variables, `used_by`, default |
-| Defaults | `SHOW DEFAULTS --json` | the env sets under every playbook, the secret helper |
-| Log | none | what this session copied and exported |
+| Sessions | `SHOW SESSIONS`, `SHOW USAGE` | a gauge per account in use, then the live sessions by state |
+| Playbooks | `SHOW PLAYBOOKS`, `SHOW SESSIONS` | account, model, env sets, live sessions by state; the most used first |
+| Accounts | `SHOW ACCOUNTS`, `SHOW USAGE` | the stored accounts, and the logins sessions run on without one (`machine`, `playbook:<name>`): used of each window, live sessions |
+| Env sets | `SHOW ENVS` | variables, `used_by`, default |
+| Defaults | `SHOW DEFAULTS` | env sets, account, secret helper, failover |
+| Log | none | what this run of the TUI changed, copied and exported |
 
-**Keys:** `↑↓`/`jk` move, `enter` opens, `esc` goes back, `/` filters,
-`r` re-reads, and `?` is help.
+- **The detail** of the selection is beside the list from 104 columns on, and
+  in four lines under it below that.
+- **`o`** opens all of it on a page of its own; a playbook's adds
+  `EXPLAIN PLAYBOOK`: the variables a launch gets, with the layer each comes
+  from.
+- **An account's `identity` label is not shown**: it may be an e-mail address.
+  The `SHOW CREATE ACCOUNT` text leaves it out too, with a comment that says so.
+  The file `e` exports has it, since it must make the same account.
+- **The selection stays on its object** when the rows are sorted again.
+
+**Session states**, the ones that need a look first:
+
+| Mark | State | When |
+|---|---|---|
+| `■` | Stopped at a limit | `at_limit` is set |
+| `●` | Working | `status` is not `idle` |
+| `○` | Idle under an hour; Idle today | `last_active` (or `started_at`) is under 1 h, under 24 h ago |
+| `·` | Quiet for a day or more | longer; folded at first |
+| `□` | in place of an idle mark | `account_at_limit` is set: it could not go on if asked |
+
+`g` groups by account, playbook or folder instead. **"Runs out in ~…"** beside a
+gauge is an estimate: the window's use so far, continued at the same rate,
+reaches 100% before the window resets. It is left out in a window's first
+twentieth.
+
+**Changing something.** `enter` lists what can be done with the selection,
+`n` makes a new object, and `:` takes any `CREATE`, `ALTER` or `DROP` as typed.
+- **The plan comes first.** The statement goes to `APPLY /dev/stdin --dry-run
+  --json`. The box shows the statement, the value now and after, what is
+  created, changed or deleted, what would be fetched or run, cpb's notes, and
+  how many live sessions keep the old settings until relaunched.
+- **`enter` there applies it**, through `APPLY /dev/stdin`: the same text, byte
+  for byte. Nothing else applies anything. `esc` goes back a step, and a
+  form keeps what was typed.
+- **A plan longer than the box** scrolls, and `enter` shows the rest of it before
+  it applies anything.
+- **`INCLUDE` is refused**: the file is read again by the apply, so it could do
+  what the plan did not show.
+- **What cpb refuses** shows cpb's reason and cannot be applied. A statement
+  that fails stays on screen with its error.
+- **Deleting a playbook** takes its name, typed; only then is `--yes` passed.
+- **While a statement is applied** no key interrupts it; Ctrl-C quits after it.
+
+| Object | Actions |
+|---|---|
+| a session | copy its resume command, go to its playbook or account, change its playbook's accounts |
+| a playbook | accounts (in order), model, env sets (in order), variables, settings (launcher, login, global instructions, failover, agent, status line), rename, drop |
+| an account | give it to a playbook, make it the default, settings (access, description, models), drop |
+| an env set | variables, attach it to a playbook, description, drop |
+| the defaults | env sets, account, failover |
+
+**Keys:** `↑↓`/`jk` move, `/` filters the list, `space` folds a group, `r` reads
+again, `?` is help, `q` quits.
+- `f` opens the finder: one line that sessions, playbooks, accounts, env sets
+  and actions answer. `is:limit`, `is:working`, `is:idle`, `is:quiet` and
+  `@<account>` narrow it to sessions. `enter` goes to the object, or starts the
+  action.
 - `c` shows `SHOW CREATE … --skip-secrets` of the selection.
-- `y` copies the statement behind the selection, with OSC 52, the
-  terminal's own clipboard (`tea.SetClipboard`): `SHOW PLAYBOOK <n>`, a
-  session's `resume` command (`cd '<cwd>' && <launcher> --resume <id>`), or
-  the whole SHOW CREATE text.
+- `y` copies with OSC 52, the terminal's own clipboard
+  (`tea.SetClipboard`): a session's `resume` command (`cd '<cwd>' && <launcher>
+  --resume <id>`), another object's `SHOW` statement, the whole SHOW CREATE
+  text, or the statement of a plan, its credentials masked.
 - `e` writes `<name>.cpb` in the current folder: the same SHOW CREATE text.
   - If the file exists, the TUI asks first: `Replace <name>.cpb? Type y to
     replace; any other key keeps it.` The question comes before the folder,
@@ -4328,31 +4384,44 @@ shows `SHOW CREATE`, copies statements and commands, and exports a `.cpb`.
     one.
   - So a failed write leaves the old file, and a symlink with that name is
     replaced rather than written through.
-- `q` quits.
 
-**Secrets.** No value is displayed, since cpb's `--json` has already
-withheld it: a reference shows as `FROM '<ref>'`, a plaintext credential
-as `(redacted, plaintext)`. The TUI has no reveal key, and `SHOW CREATE`
-always runs with `--skip-secrets`.
+**Secrets.**
+- **Stored values** are never displayed, since cpb's `--json` has already
+  withheld them: a reference shows as `FROM '<ref>'`, a plaintext credential
+  as `(redacted, plaintext)`. The TUI has no reveal key, and `SHOW CREATE`
+  always runs with `--skip-secrets`.
+- **Typed ones** are masked as they are typed, by the name rule of
+  [Redaction](#redaction) or a credential's known shape, on every screen, in
+  the log and on the clipboard. A form refuses one and asks for a reference;
+  the forms offer no `AS PLAINTEXT`.
+- **Statements go to cpb on stdin**, never in arguments, which other processes
+  can read, nor in a file.
+- **Control characters** in a name or a description are shown as spaces.
 
 **No resume in the TUI.** Sessions shows the live ones, and a live
 session is not resumed. `y` copies the command that resumes one once it
 ends. Past sessions open in Claude Code's picker: `<launcher> --resume`.
 
-**Refresh.** `SHOW SESSIONS` is re-read every 5 s while a screen that shows sessions is up, and `SHOW USAGE` while the Usage view is. Everything else is re-read on `r`.
+**Refresh.** `SHOW SESSIONS` and `SHOW USAGE` are read again every 5 s while a
+screen that shows them is up. Everything is read again on `r` and after a
+change.
 
 **The terminal.**
 - **Start.** `cpb tui` needs a terminal on stdin and stdout. Off one, it
   exits 1 with `cpb tui needs a terminal; use cpb SHOW … --json for
   scripts`.
 - **Given back as found.** It takes raw mode and the alternate screen, and
-  restores both however it ends (see below), and around a resumed session:
-  bubbletea's `ExecProcess` stops reading input before the session starts.
+  restores both however it ends: bubbletea does so on `q`, a panic, SIGINT
+  and SIGTERM. SIGHUP, which bubbletea leaves to the default action, is
+  handled as a quit, so a closed terminal window restores it too. A
+  statement being applied then runs to its end first.
 - **Resize.** It redraws on SIGWINCH.
-- **Colour.** It uses no colour, only reverse video for the selection and
-  dim for hints, and none of that with `NO_COLOR` set.
-- **Width.** Below the full width, a table drops its least useful columns
-  first, so the name and the folder stay.
+- **Colour.** It asks the terminal for its background (OSC 11) and picks
+  colours that read on it; until there is an answer, the selection is reverse
+  video. Colour only repeats what a mark or a word says, so `NO_COLOR`, which
+  takes the colours out, loses nothing.
+- **Width.** It is laid out for 80x24 and up; a narrow list drops its least
+  useful columns first. Text is measured in cells, so CJK names line up.
 - **No startup cost for other commands.** The TUI is a
   [bubbletea v2](https://github.com/charmbracelet/bubbletea) program,
   pinned exactly: `charm.land/bubbletea/v2` v2.0.10, `charm.land/bubbles/v2`
@@ -4372,14 +4441,6 @@ ends. Past sessions open in Claude Code's picker: `<launcher> --resume`.
     and launcher. v2.1.1 resolves go-runewidth to v0.0.24, whose init
     takes 0.2 ms. Bump bubbles only when its go-runewidth no longer does
     that; the test fails otherwise.
-- **The terminal.** bubbletea restores raw mode and the alternate screen on
-  `q`, a panic, SIGINT and SIGTERM. SIGHUP, which bubbletea leaves to the
-  default action, is handled as a quit, so a closed terminal window also
-  restores it.
-
-**Planned:** the actions, each built as a statement, shown, run
-through `APPLY --dry-run --json` for its plan, then applied on
-confirmation.
 
 ### `cpb ask [<playbook>] [--json] [--no-history] [--model <model>] [--account <account>] [--allow-other-provider] "<request>"`
 
