@@ -1,0 +1,24 @@
+
+  router
+
+  Launcher       rt
+  Account        gateway
+  Model          glm-5.3
+  Login          isolated
+  Env sets       proxy
+  Agent          reviewer:reviewer
+  Plugins        reviewer@team
+  Marketplaces   team
+  Instructions   global ones excluded
+  Failover       off
+  Folder         ~/.claude-playbooks/router
+
+  Variables at launch, and the layer each comes from
+  X  1, from defaults base
+  ANTHROPIC_BASE_URL  http://localhost:8080/v1, from env proxy
+  ANTHROPIC_AUTH_TOKEN  FROM 'keychain:proxy-token', from env proxy
+  OPENAI_API_KEY  (redacted, plaintext), from playbook
+  MY_FLAG  1, from playbook
+
+  MCP servers
+ enter act  ↑↓ scroll  c as statements  y copy      cpb EXPLAIN PLAYBOOK router

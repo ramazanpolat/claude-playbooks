@@ -1,0 +1,24 @@
+  Sessions 7  Playbooks 3  Accounts 4  Env sets 3  Defaults  Log
+────────────────────────────────────────────────────────────────────────────────
+▌ alpha               work          Opus 5.5                     ■1 ○1 ·1
+  writer              home                                       ●1 ○1 ·1
+  ╭──────────────────────────────────────────────────────────────────────────╮
+  │  Accounts alpha may run on                                               │
+  │  The first is used unless a launch names another.                        │
+  │                                                                          │
+  │    1  work                     5h 26%, week 100%                         │
+  │       gateway                  no usage reported                         │
+  │  ▌    home                     5h 41%, week 72%                          │
+  │       spare                    no usage seen yet                         │
+  │                                                                          │
+  │  space add or remove   [ ] move up, down   enter go on   esc back        │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+  alpha  v1.2.0  Day-to-day work
+  Launcher       al
+  Account        work
+  Model          Opus 5.5
+

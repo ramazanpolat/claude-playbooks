@@ -1,0 +1,40 @@
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ alpha               work          Opus 5.5      ■1 ○1 ·1            │ alpha  v1.2.0
+  writer              home                        ●1 ○1 ·1            │ Day-to-day work
+  router              gateway       glm-5.3       ●1                  │
+                                                                      │ Launcher       al
+                                                                      │ Account        work
+                                                                      │ Model          Opus 5.5
+                                                                      │ Login          shared
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │  Settings of alpha                                                       │
+                      │                                                                          │
+                      │    Launcher             al                                               │                  39m
+                      │  ▌ Login                [shared] isolated                                │                   3h
+                      │    Global instructions  [excluded] inherited                             │                   2d
+                      │    Failover             [inherited] on  off                              │
+                      │    Agent                                                                 │
+                      │    Status line          $HOME/bin/my-status                              │
+                      │    Refresh, seconds     10                                               │
+                      │                                                                          │
+                      │  ←→ change   ↑↓ field   enter go on   esc back                           │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+

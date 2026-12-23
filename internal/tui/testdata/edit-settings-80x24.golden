@@ -1,0 +1,24 @@
+  Sessions 7  Playbooks 3  Accounts 4  Env sets 3  Defaults  Log
+────────────────────────────────────────────────────────────────────────────────
+▌ alpha               work          Opus 5.5                     ■1 ○1 ·1
+  ╭──────────────────────────────────────────────────────────────────────────╮
+  │  Settings of alpha                                                       │
+  │                                                                          │
+  │    Launcher             al                                               │
+  │  ▌ Login                [shared] isolated                                │
+  │    Global instructions  [excluded] inherited                             │
+  │    Failover             [inherited] on  off                              │
+  │    Agent                                                                 │
+  │    Status line          $HOME/bin/my-status                              │
+  │    Refresh, seconds     10                                               │
+  │                                                                          │
+  │  ←→ change   ↑↓ field   enter go on   esc back                           │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+
+
+────────────────────────────────────────────────────────────────────────────────
+  alpha  v1.2.0  Day-to-day work
+  Launcher       al
+  Account        work
+  Model          Opus 5.5
+

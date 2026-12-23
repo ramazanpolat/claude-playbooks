@@ -1,0 +1,40 @@
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ home             5h ━━━─────  41% 7d ━━━━━━──  72%  ●1 ○1 ·1        │ home  the default
+  work             5h ━━──────  26% 7d ━━━━━━━━ 100%  ■1 ○1 ·1        │
+  gateway          no usage reported                   ●1             │ 5 hours        ━━━━━━━──────────  41%  2h 00m
+  spare            no usage seen yet                                  │ Week           ━━━━━━━━━━━━─────  72%  3d 0h
+                                                                      │                runs out in ~1d 13h
+                                                                      │ Seen           1m ago
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │  New account                                                             │
+                      │  The credential is a reference, such as keychain:name; its value stays   │n from keychain:home
+                      │  there.                                                                  │ names it
+                      │                                                                          │
+                      │  ▌ Name         ▏                                                        │
+                      │    Provider     [anthropic] gateway                                      │                  54s
+                      │    Address      a gateway's URL                                          │                  28m
+                      │    Credential   [claude token] auth token  api key  claude login  none   │                   3d
+                      │    Reference                                                             │
+                      │    Model        the provider's name for it; may be empty                 │
+                      │    Description                                                           │
+                      │                                                                          │
+                      │  ↑↓ field   enter go on   esc back                                       │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+

@@ -1,0 +1,24 @@
+  Sessions 7  Playbooks 3  Accounts 4  Env sets 3  Defaults  Log
+────────────────────────────────────────────────────────────────────────────────
+▌ alpha               work          Opus 5.5                     ■1 ○1 ·1
+  ╭──────────────────────────────────────────────────────────────────────────╮
+  │  Model of alpha (or type an id)                                          │
+  │  › ▏                                                                     │
+  │                                                                          │
+  │  ▌ default                     Claude Code's own choice                  │
+  │    opus                        the newest Opus                           │
+  │    sonnet                      the newest Sonnet                         │
+  │    haiku                       the newest Haiku                          │
+  │    claude-opus-5-5             used by alpha                             │
+  │    glm-5.3                     used by router                            │
+  │    claude-sonnet-5-6           in a live session                         │
+  │                                                                          │
+  │  type to narrow   enter choose   esc back                                │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+
+────────────────────────────────────────────────────────────────────────────────
+  alpha  v1.2.0  Day-to-day work
+  Launcher       al
+  Account        work
+  Model          Opus 5.5
+

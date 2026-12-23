@@ -1,24 +1,24 @@
- cpb [1 Playbooks] 2 Sessions  3 Env sets  4 Defaults  5 Log  6 Usage    ? help
-────────────────────────────────────────────────────────────────────────────────
+  Sessions 7  Playbooks 3  Accounts 4  Env sets 3  Defaults  Log       by state
 
-  cpb tui: a view of what the cpb grammar reads. It changes nothing (v1).
-
-  1-6          Playbooks, Sessions, Env sets, Defaults, Log, Usage
-  ↑↓ j k       move          enter     open
-  / filter     r refresh     q quit    esc back
-  c            SHOW CREATE of the selection (--skip-secrets)
-  e            export it as <name>.cpb here (asks before replacing a file)
-  y            copy the statement behind the selection
-  Sessions     live ones only; y copies the command that resumes one once
-               it ends. Past sessions: <launcher> --resume (or cpb run
-               <playbook> --resume) opens Claude Code's picker
-
-  Secret values are never shown: references appear as references,
-  plaintext credentials as (redacted). Every screen names the cpb
-  statement it reads, so anything here can be scripted.
-
-
-────────────────────────────────────────────────────────────────────────────────
- 2 playbooks · 2 live sessions · read 0s ago
- any key closes help
-reads: cpb SHOW PLAYBOOKS --json · cpb SHOW SESSIONS --json
+  home  ╭──────────────────────────────────────────────────────────────╮0h
+  work  │  ↑↓ j k   move                Sessions                       │0h
+  gatewa│  1-6 tab  views               ■  Stopped at a limit          │
+────────│  enter    act on it           ●  Working                     │────────
+  Stoppe│  o        open all of it      ○  Idle under an hour          │
+▌ ■ rele│  n        new                 ○  Idle today                  │  limit
+  Workin│  :        type a statement    ·  Quiet for a day or more     │
+  ● tran│  f        find anything       □  Idle, account at a limit    │    now
+  ● chap│  /        filter this list                                   │    now
+  Idle u│  g        group sessions      Every change is a cpb          │
+  ○ outl│  space    fold a group        statement: you see it and      │    28m
+  Idle t│  y        copy                its plan before it runs.       │
+  □ fix │  c        as statements                                      │     3h
+  Quiet │  e        export as .cpb      Past sessions:                 │
+        │  r        read again          <launcher> --resume            │
+        │  q        quit                                               │
+────────╰──────────────────────────────────────────────────────────────╯────────
+  release notes  limit resets in 3d 0h
+  work, Opus 5.5, ~/DEV/app
+  ttys039, pid 40049, started 2d ago
+  cd '/home/me/DEV/app' && al --resume bfb2d221-403f-46da-8216-e39b2a71dae9
+ any key closes help                                          cpb SHOW SESSIONS

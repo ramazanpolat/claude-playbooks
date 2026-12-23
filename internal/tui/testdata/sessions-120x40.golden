@@ -1,40 +1,40 @@
- cpb   1 Playbooks  [2 Sessions]  3 Env sets   4 Defaults   5 Log   6 Usage                                      ? help
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log                                          by state
+
+  home            3 live  5h ━━━━━━────────  41% 2h 00m   7d ━━━━━━━━━━────  72% 3d 0h    week runs out in ~1d 13h
+  work            3 live  5h ━━━━──────────  26% 1h 20m   7d ━━━━━━━━━━━━━━ 100% 3d 0h    week used up
+  gateway         1 live  no usage reported
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  PLAYBOOK  ACCOUNT      PID    TTY      KIND  STATUS    AGE  ACTIVE  MODEL            CWD
-▸ alpha     claude-work  59735  ttys039  int   limit 7d  9h   54s     claude-opus-5-5  ~/DEV/app
-  router    router       21452  -        bg    idle      2d   28m     glm-5.3          ~/DEV/app
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- 2 playbooks · 2 live sessions · read 0s ago
- y copy resume  / filter  r refresh  q quit  past sessions: <launcher> --resume
-reads: cpb SHOW SESSIONS --json
+  Stopped at a limit 1                                                │ release notes
+▌ ■ release notes                    alpha         work         limit │ Stopped at the weekly limit. Resets in 3d 0h.
+  Working 2                                                           │
+  ● translate the guide              router        gateway        now │ Playbook       alpha
+  ● chapter two                      writer        home           now │ Account        work
+  Idle under an hour 1                                                │ Model          Opus 5.5
+  ○ outline                          writer        home           28m │ Folder         ~/DEV/app
+  Idle today 1                                                        │ Terminal       ttys039, pid 40049
+  □ fix the login test               alpha         work            3h │ Started        2d ago
+  Quiet for a day or more 2  folded                                   │
+                                                                      │ Resume it once it ends (y copies this)
+                                                                      │ cd '/home/me/DEV/app' && al --resume bfb2d221-
+                                                                      │ 403f-46da-8216-e39b2a71dae9
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+ enter act  f find  g group  space fold  y copy resume  o open  ? help  q quit                        cpb SHOW SESSIONS

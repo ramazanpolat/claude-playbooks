@@ -1,0 +1,40 @@
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ alpha               work          Opus 5.5      ■1 ○1 ·1            │ alpha  v1.2.0
+  writer              home                        ●1 ○1 ·1            │ Day-to-day work
+  router              gateway       glm-5.3       ●1                  │
+                                                                      │ Launcher       al
+                                                                      │ Account        work
+                                                                      │ Model          Opus 5.5
+                      ╭──────────────────────────────────────────────────────────────────────────╮
+                      │  Model of alpha (or type an id)                                          │
+                      │  › ▏                                                                     │
+                      │                                                                          │
+                      │  ▌ default                     Claude Code's own choice                  │                  39m
+                      │    opus                        the newest Opus                           │                   3h
+                      │    sonnet                      the newest Sonnet                         │                   2d
+                      │    haiku                       the newest Haiku                          │
+                      │    claude-opus-5-5             used by alpha                             │
+                      │    glm-5.3                     used by router                            │
+                      │    claude-sonnet-5-6           in a live session                         │
+                      │                                                                          │
+                      │  type to narrow   enter choose   esc back                                │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+

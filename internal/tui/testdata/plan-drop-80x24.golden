@@ -1,0 +1,24 @@
+  Sessions 7  Playbooks 3  Accounts 4  Env sets 3  Defaults  Log
+────────────────────────────────────────────────────────────────────────────────
+▌ alpha               work          Opus 5.5                     ■1 ○1 ·1
+  writer              home                                       ●1 ○1 ·1
+  ╭──────────────────────────────────────────────────────────────────────────╮
+  │  DROP PLAYBOOK alpha                                                     │
+  │                                                                          │
+  │  Deletes playbook alpha.                                                 │
+  │  Deletes ~/.claude-playbooks/alpha, 48.2 MB, its history with it. This   │
+  │  cannot be undone.                                                       │
+  │  3 live sessions of alpha would lose its files.                          │
+  │                                                                          │
+  │  Type alpha to delete: ▏                                                 │
+  │                                                                          │
+  │  enter delete, once typed   esc back                                     │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+
+
+────────────────────────────────────────────────────────────────────────────────
+  alpha  v1.2.0  Day-to-day work
+  Launcher       al
+  Account        work
+  Model          Opus 5.5
+

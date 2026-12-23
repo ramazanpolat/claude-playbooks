@@ -1,24 +1,24 @@
- cpb  1 Playbooks [2 Sessions] 3 Env sets  4 Defaults  5 Log  6 Usage    ? help
+  Sessions 7  Playbooks 3  Accounts 4  Env sets 3  Defaults  Log       by state
+
+  home            3 live  5h ━━━─────  41% 2h 00m   7d ━━━━━━──  72% 3d 0h
+  work            3 live  5h ━━──────  26% 1h 20m   7d ━━━━━━━━ 100% 3d 0h
+  gateway         1 live  no usage reported
 ────────────────────────────────────────────────────────────────────────────────
-  PLAYBOOK  ACCOUNT      PID    TTY      STATUS    AGE  CWD
-▸ alpha     claude-work  59735  ttys039  limit 7d  9h   ~/DEV/app
-  router    router       21452  -        idle      2d   ~/DEV/app
-
-
-
-
-
-
-
-
-
-
-
-
-
+  Stopped at a limit 1
+▌ ■ release notes                 alpha         work         app          limit
+  Working 2
+  ● translate the guide           router        gateway      docs           now
+  ● chapter two                   writer        home         book           now
+  Idle under an hour 1
+  ○ outline                       writer        home         book           28m
+  Idle today 1
+  □ fix the login test            alpha         work         app             3h
+  Quiet for a day or more 2  folded
 
 
 ────────────────────────────────────────────────────────────────────────────────
- 2 playbooks · 2 live sessions · read 0s ago
- y copy resume  / filter  r refresh  q quit  past sessions: <launcher> --resume
-reads: cpb SHOW SESSIONS --json
+  release notes  limit resets in 3d 0h
+  work, Opus 5.5, ~/DEV/app
+  ttys039, pid 40049, started 2d ago
+  cd '/home/me/DEV/app' && al --resume bfb2d221-403f-46da-8216-e39b2a71dae9
+ enter act  f find  g group  space fold  y copy resume        cpb SHOW SESSIONS

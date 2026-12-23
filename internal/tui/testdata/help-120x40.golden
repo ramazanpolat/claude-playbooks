@@ -1,40 +1,40 @@
- cpb  [1 Playbooks]  2 Sessions   3 Env sets   4 Defaults   5 Log   6 Usage                                      ? help
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log                                          by state
+
+  home            3 live  5h ━━━━━━────────  41% 2h 00m   7d ━━━━━━━━━━────  72% 3d 0h    week runs out in ~1d 13h
+  work            3 live  5h ━━━━──────────  26% 1h 20m   7d ━━━━━━━━━━━━━━ 100% 3d 0h    week used up
+  gateway         1 live  no usage reported
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-  cpb tui: a view of what the cpb grammar reads. It changes nothing (v1).
-
-  1-6          Playbooks, Sessions, Env sets, Defaults, Log, Usage
-  ↑↓ j k       move          enter     open
-  / filter     r refresh     q quit    esc back
-  c            SHOW CREATE of the selection (--skip-secrets)
-  e            export it as <name>.cpb here (asks before replacing a file)
-  y            copy the statement behind the selection
-  Sessions     live ones only; y copies the command that resumes one once
-               it ends. Past sessions: <launcher> --resume (or cpb run
-               <playbook> --resume) opens Claude Code's picker
-
-  Secret values are never shown: references appear as references,
-  plaintext credentials as (redacted). Every screen names the cpb
-  statement it reads, so anything here can be scripted.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- 2 playbooks · 2 live sessions · read 0s ago
- any key closes help
-reads: cpb SHOW PLAYBOOKS --json · cpb SHOW SESSIONS --json
+  Stopped at a limit 1                                                │ release notes
+▌ ■ release notes           ╭──────────────────────────────────────────────────────────────╮y limit. Resets in 3d 0h.
+  Working 2                 │  ↑↓ j k   move                Sessions                       │
+  ● translate the guide     │  1-6 tab  views               ■  Stopped at a limit          │
+  ● chapter two             │  enter    act on it           ●  Working                     │
+  Idle under an hour 1      │  o        open all of it      ○  Idle under an hour          │5.5
+  ○ outline                 │  n        new                 ○  Idle today                  │/app
+  Idle today 1              │  :        type a statement    ·  Quiet for a day or more     │39, pid 40049
+  □ fix the login test      │  f        find anything       □  Idle, account at a limit    │o
+  Quiet for a day or more 2 │  /        filter this list                                   │
+                            │  g        group sessions      Every change is a cpb          │ds (y copies this)
+                            │  space    fold a group        statement: you see it and      │' && al --resume bfb2d221-
+                            │  y        copy                its plan before it runs.       │a71dae9
+                            │  c        as statements                                      │
+                            │  e        export as .cpb      Past sessions:                 │
+                            │  r        read again          <launcher> --resume            │
+                            │  q        quit                                               │
+                            ╰──────────────────────────────────────────────────────────────╯
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+ any key closes help                                                                                  cpb SHOW SESSIONS

@@ -3,13 +3,15 @@
 // It is a thin front-end. Every read is a cpb statement's --json output,
 // run as a subprocess of cpb itself (see Runner); the package imports
 // nothing of cpb's engine, so what it shows is exactly what the command
-// line prints, and it can do nothing the grammar cannot. v1 only reads:
-// it browses, shows SHOW CREATE, copies statements, exports a playbook's
-// SHOW CREATE as a .cpb file, and copies the command that resumes a session.
+// line prints, and it can do nothing the grammar cannot. Every change is a
+// statement too: shown, planned by APPLY --dry-run --json, and applied when
+// the user confirms it.
 //
 // Secret values never reach it: cpb's --json prints references as
 // references and plaintext credentials redacted, and SHOW CREATE is always
-// run with --skip-secrets.
+// run with --skip-secrets. What the user types is masked when it looks like
+// a credential (mask.go), and statements go to cpb on stdin, never in argv
+// or in a file.
 package tui
 
 import (
@@ -17,15 +19,27 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
+	"unicode"
 )
 
-// Runner runs one cpb command and returns its stdout. A non-zero exit is an
-// error carrying cpb's stderr, which is where its refusals are.
+// Runner runs cpb.
 type Runner interface {
+	// Run runs one command and returns its stdout. A non-zero exit is an
+	// error carrying cpb's stderr, which is where its refusals are.
 	Run(args ...string) ([]byte, error)
+	// Apply runs `APPLY /dev/stdin` with args after it and the statements on
+	// stdin, and returns its stdout and stderr.
+	Apply(statements string, args ...string) (out []byte, notes string, err error)
 }
+
+// applyArgs is the command Apply runs.
+func applyArgs(args []string) []string { return append([]string{"APPLY", "/dev/stdin"}, args...) }
 
 // ExecRunner runs cpb's own binary. Prefix goes before every command: the
 // --playbooks-dir the TUI itself was started with, so both look at the
@@ -48,6 +62,20 @@ func (r ExecRunner) Run(args ...string) ([]byte, error) {
 		return out, errors.New(msg)
 	}
 	return out, nil
+}
+
+// Apply runs in a session of its own, without a terminal: nothing it starts
+// (git, a secret helper) can prompt over the screen, and a terminal that
+// closes does not interrupt a write.
+func (r ExecRunner) Apply(statements string, args ...string) ([]byte, string, error) {
+	c := exec.Command(r.Bin, append(append([]string{}, r.Prefix...), applyArgs(args)...)...)
+	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	c.Stdin = strings.NewReader(statements)
+	var out, notes bytes.Buffer
+	c.Stdout, c.Stderr = &out, &notes
+	err := c.Run()
+	return out.Bytes(), notes.String(), err
 }
 
 // The shapes below are the subset of cpb's --json objects the TUI shows
@@ -101,10 +129,11 @@ func (v Var) LayerName() string {
 }
 
 type Playbook struct {
-	Name    string  `json:"name"`
-	Version *string `json:"version"`
-	Path    string  `json:"path"`
-	Source  *struct {
+	Name        string  `json:"name"`
+	Description *string `json:"description"`
+	Version     *string `json:"version"`
+	Path        string  `json:"path"`
+	Source      *struct {
 		URL    string  `json:"url"`
 		Branch *string `json:"branch"`
 	} `json:"source"`
@@ -117,7 +146,12 @@ type Playbook struct {
 	} `json:"sandbox"`
 	// LoginProperty is the login property: "isolated" or "shared".
 	LoginProperty string `json:"login"`
-	Marketplaces  []struct {
+	// Accounts is USE ACCOUNT's list, Account what a launch runs on.
+	Accounts           []string `json:"accounts"`
+	Account            *string  `json:"account"`
+	GlobalInstructions string   `json:"global_instructions"`
+	Failover           string   `json:"failover"`
+	Marketplaces       []struct {
 		Name string `json:"name"`
 	} `json:"marketplaces"`
 	Plugins []struct {
@@ -214,36 +248,31 @@ type SessionLimit struct {
 	ResetsAt string `json:"resets_at"`
 }
 
-// limitWord is a limit's short form: limit 5h, limit 7d, or limit <window>.
-func (s Session) limitWord(l *SessionLimit) *string {
-	w := "limit " + l.Window
+// name is the limit in words: weekly, 5-hour, or cpb's name for the window.
+func (l SessionLimit) name() string {
 	switch l.Window {
 	case "five_hour":
-		w = "limit 5h"
+		return "5-hour"
 	case "seven_day":
-		w = "limit 7d"
+		return "weekly"
 	}
-	return &w
+	return l.Window
 }
 
-// StatusLine is a session's status as the tables show it: the limit it is
-// stopped at, else its account's, else Claude Code's own status.
-func (s Session) StatusLine() *string {
-	if s.AtLimit == nil && s.AccountAtLimit != nil {
-		l := "account " + *s.limitWord(s.AccountAtLimit)
-		return &l
-	}
-	if s.AtLimit == nil {
-		return s.Status
-	}
-	l := "limit " + s.AtLimit.Window
-	switch s.AtLimit.Window {
-	case "five_hour":
-		l = "limit 5h"
-	case "seven_day":
-		l = "limit 7d"
-	}
-	return &l
+// Account is one row of SHOW ACCOUNTS --json. Its identity label is not
+// decoded: it may be an e-mail address, and the screen may be shared.
+type Account struct {
+	Name          string            `json:"name"`
+	Description   *string           `json:"description"`
+	Provider      string            `json:"provider"`
+	BaseURL       *string           `json:"base_url"`
+	Auth          string            `json:"auth"`
+	AuthRef       *string           `json:"auth_ref"`
+	AuthPlaintext bool              `json:"auth_plaintext"`
+	Access        string            `json:"access"`
+	Models        map[string]string `json:"models"`
+	UsedBy        []string          `json:"used_by"`
+	Default       bool              `json:"default"`
 }
 
 type EnvSet struct {
@@ -260,6 +289,9 @@ type Defaults struct {
 	Envs             []string `json:"envs"`
 	SecretHelper     *string  `json:"secret_helper"`
 	SecretHelperFrom *string  `json:"secret_helper_from"`
+	Account          *string  `json:"account"`
+	Failover         string   `json:"failover"`
+	FailoverAccounts []string `json:"failover_accounts"`
 }
 
 type Explain struct {
@@ -271,6 +303,7 @@ type State struct {
 	Playbooks []Playbook
 	Sessions  []Session
 	Usage     []Usage
+	Accounts  []Account
 	Envs      []EnvSet
 	Defaults  Defaults
 }
@@ -282,15 +315,56 @@ type PartialRead struct{ Msg string }
 
 func (p *PartialRead) Error() string { return p.Msg }
 
+// printableJSON is JSON whose strings hold no control characters: a session
+// can be named anything, and a name must not move the cursor or break a line.
+func printableJSON(b []byte) []byte {
+	out := make([]byte, 0, len(b))
+	for i := 0; i < len(b); i++ {
+		if b[i] != '\\' || i+1 >= len(b) {
+			out = append(out, b[i])
+			continue
+		}
+		n := 2
+		control := bytes.IndexByte([]byte("nrtbf"), b[i+1]) >= 0
+		if b[i+1] == 'u' && i+5 < len(b) {
+			n = 6
+			c, err := strconv.ParseUint(string(b[i+2:i+6]), 16, 16)
+			control = err == nil && unicode.IsControl(rune(c))
+		}
+		if control {
+			out = append(out, ' ')
+		} else {
+			out = append(out, b[i:i+n]...)
+		}
+		i += n - 1
+	}
+	return bytes.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) { // a newline here is between values
+			return ' '
+		}
+		return r
+	}, out)
+}
+
+// printable is text for the screen, which may have several lines.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
 func readJSON(r Runner, v any, args ...string) error {
 	out, err := r.Run(args...)
 	if err != nil {
-		if len(bytes.TrimSpace(out)) > 0 && json.Unmarshal(out, v) == nil {
+		if len(bytes.TrimSpace(out)) > 0 && json.Unmarshal(printableJSON(out), v) == nil {
 			return &PartialRead{Msg: strings.Join(strings.Fields(strings.ReplaceAll(err.Error(), "\n", "; ")), " ")}
 		}
 		return fmt.Errorf("cpb %s: %w", strings.Join(args, " "), err)
 	}
-	if err := json.Unmarshal(out, v); err != nil {
+	if err := json.Unmarshal(printableJSON(out), v); err != nil {
 		return fmt.Errorf("cpb %s: %v", strings.Join(args, " "), err)
 	}
 	return nil
@@ -303,53 +377,58 @@ var (
 	readEnvs      = []string{"SHOW", "ENVS", "--json"}
 	readDefaults  = []string{"SHOW", "DEFAULTS", "--json"}
 	readUsage     = []string{"SHOW", "USAGE", "--json"}
+	readAccounts  = []string{"SHOW", "ACCOUNTS", "--json"}
 )
 
-// loadState reads everything the screens show. A read that left playbooks
-// out keeps its rows; the state comes back with that PartialRead.
+// loadState reads everything the screens show, side by side. A read that
+// left playbooks out keeps its rows; the state comes back with that
+// PartialRead.
 func loadState(r Runner) (State, error) {
 	var s State
-	var partial *PartialRead
-	read := func(v any, args ...string) error {
-		err := readJSON(r, v, args...)
+	err := readAll(r, []read{{&s.Playbooks, readPlaybooks}, {&s.Sessions, readSessions}, {&s.Usage, readUsage},
+		{&s.Accounts, readAccounts}, {&s.Envs, readEnvs}, {&s.Defaults, readDefaults}})
+	return s, err
+}
+
+// loadLive reads what changes by itself: the sessions and the usage.
+func loadLive(r Runner) ([]Session, []Usage, error) {
+	var s []Session
+	var u []Usage
+	err := readAll(r, []read{{&s, readSessions}, {&u, readUsage}})
+	return s, u, err
+}
+
+type read struct {
+	v    any
+	args []string
+}
+
+// readAll runs the reads at once. The first failure, in their order, is the
+// error; without one, the first PartialRead.
+func readAll(r Runner, reads []read) error {
+	errs := make([]error, len(reads))
+	var wg sync.WaitGroup
+	for i, x := range reads {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = readJSON(r, x.v, x.args...)
+		}()
+	}
+	wg.Wait()
+	var partial error
+	for _, err := range errs {
 		var p *PartialRead
-		if errors.As(err, &p) {
+		switch {
+		case errors.As(err, &p):
 			if partial == nil {
 				partial = p
 			}
-			return nil
+		case err != nil:
+			return err
 		}
-		return err
 	}
-	if err := read(&s.Playbooks, readPlaybooks...); err != nil {
-		return s, err
-	}
-	if err := read(&s.Sessions, readSessions...); err != nil {
-		return s, err
-	}
-	if err := read(&s.Usage, readUsage...); err != nil {
-		return s, err
-	}
-	if err := read(&s.Envs, readEnvs...); err != nil {
-		return s, err
-	}
-	if err := read(&s.Defaults, readDefaults...); err != nil {
-		return s, err
-	}
-	if partial != nil {
-		return s, partial
-	}
-	return s, nil
-}
-
-func loadUsage(r Runner) ([]Usage, error) {
-	var u []Usage
-	return u, readJSON(r, &u, readUsage...)
-}
-
-func loadSessions(r Runner) ([]Session, error) {
-	var s []Session
-	return s, readJSON(r, &s, readSessions...)
+	return partial
 }
 
 func loadExplain(r Runner, name string) (Explain, error) {

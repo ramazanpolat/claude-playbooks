@@ -95,7 +95,7 @@ func TestKeysThroughBubbletea(t *testing.T) {
 }
 
 func fixtureOptions() Options {
-	return Options{Runner: fixture(), Now: func() time.Time { return now }, NoColor: true,
+	return Options{Runner: fixture(), Now: func() time.Time { return now },
 		Home: "/home/me", Cwd: "/home/me/DEV/app", Poll: time.Hour}
 }
 

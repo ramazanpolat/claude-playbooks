@@ -11,11 +11,11 @@ import (
 )
 
 // tuiCmd is `cpb tui` (v3.25.0): a terminal UI over the grammar. It reads
-// through cpb's own --json outputs, run as subprocesses of this binary,
-// and in v1 changes nothing (SPEC.md, "cpb tui").
+// through cpb's own --json outputs and changes things through APPLY, both
+// run as subprocesses of this binary (SPEC.md, "cpb tui").
 var tuiCmd = &cobra.Command{
 	Use:   "tui",
-	Short: "Browse playbooks, sessions and env sets in a terminal UI (read-only)",
+	Short: "See live sessions and usage, and manage everything, in a terminal UI",
 	Args:  cobra.NoArgs,
 	RunE:  runTUI,
 }

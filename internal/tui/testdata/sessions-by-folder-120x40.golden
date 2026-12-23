@@ -1,0 +1,40 @@
+  Sessions 7   Playbooks 3   Accounts 4   Env sets 3   Defaults   Log                                         by folder
+
+  home            3 live  5h ━━━━━━────────  41% 2h 00m   7d ━━━━━━━━━━────  72% 3d 0h    week runs out in ~1d 13h
+  work            3 live  5h ━━━━──────────  26% 1h 20m   7d ━━━━━━━━━━━━━━ 100% 3d 0h    week used up
+  gateway         1 live  no usage reported
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ~/DEV/app 2                                                         │ release notes
+▌ ■ release notes                    alpha         work         limit │ Stopped at the weekly limit. Resets in 3d 0h.
+  □ fix the login test               alpha         work            3h │
+  ~/book 2                                                            │ Playbook       alpha
+  ● chapter two                      writer        home           now │ Account        work
+  ○ outline                          writer        home           28m │ Model          Opus 5.5
+  ~/DEV/docs 1                                                        │ Folder         ~/DEV/app
+  ● translate the guide              router        gateway        now │ Terminal       ttys039, pid 40049
+  ~/DEV/site 1                                                        │ Started        2d ago
+  □ site                             alpha         work            2d │
+  ~/letters 1                                                         │ Resume it once it ends (y copies this)
+  · letters                          writer        home            3d │ cd '/home/me/DEV/app' && al --resume bfb2d221-
+                                                                      │ 403f-46da-8216-e39b2a71dae9
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+                                                                      │
+ enter act  f find  g group  space fold  y copy resume  o open  ? help  q quit                        cpb SHOW SESSIONS
