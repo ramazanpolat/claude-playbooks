@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -112,6 +114,8 @@ func TestTypedSecretIsNeverShown(t *testing.T) {
 		"CREATE ACCOUNT x SET provider = 'anthropic', api_key = '" + secret + "'",
 		"CREATE ACCOUNT x SET provider = 'anthropic', api_key FROM '" + secret + "'",
 		"ALTER PLAYBOOK alpha SET VAR PROXY='http://me:" + secret + "@host'",
+		"CREATE ACCOUNT x SET provider = 'anthropic', api_key= '" + secret + "'",
+		"CREATE ACCOUNT x SET provider = 'anthropic', api_key ='" + secret + "'",
 	} {
 		hs = run(stmt, func(hs *harness) {
 			hs.keys("4", ":")
@@ -122,6 +126,62 @@ func TestTypedSecretIsNeverShown(t *testing.T) {
 		if n := len(hs.r.applies); n != 2 || !strings.Contains(hs.r.applies[1].stmts, secret) {
 			t.Fatalf("%s: not what was typed: %v", stmt, hs.r.applies)
 		}
+	}
+}
+
+// However cpb lets a value be spelled, a credential's name hides it: one
+// with no known prefix, and with a space in it.
+func TestMaskEverySpelling(t *testing.T) {
+	for _, stmt := range []string{"CREATE ACCOUNT x SET provider = 'anthropic', @", "ALTER ENV x SET VAR @", "ALTER PLAYBOOK p SET VAR A=1, @", "SET a='x',@"} {
+		for _, eq := range []string{"=", " = ", "= ", " =", "  =\t"} {
+			for _, v := range []string{"canary", "'canary'", "\"canary\"", "'my canary'", "\"my canary\"", "'it''s canary'", "can'ary canary'", "'my canary", "canary,", "'my canary',"} {
+				in := strings.Replace(stmt, "@", "api_key"+eq+v, 1)
+				got := maskStatement(in + " RESET x")
+				if strings.Contains(got, "ary") || strings.Contains(got, "my") {
+					t.Errorf("%s\n got %s", in, got)
+				}
+				if utf8.RuneCountInString(got) != utf8.RuneCountInString(in+" RESET x") {
+					t.Errorf("%s: masked to another length: %s", in, got)
+				}
+			}
+		}
+	}
+	for _, in := range []string{"SET VAR 'API_KEY=my canary'", "SET VAR \"API_KEY\" = 'my canary'", "HEADER 'X-Any' 'my canary'", "HEADER 'X-Any' = 'my canary'", "HEADER X-Any='my canary'"} {
+		if got := maskStatement(in); strings.Contains(got, "canary") {
+			t.Errorf("%s\n got %s", in, got)
+		}
+	}
+	const prose = "The playbook's login isn't used; account x's token is a reference"
+	if got := maskText(prose); got != prose {
+		t.Errorf("a sentence was masked: %s", got)
+	}
+	if got := maskText("it's API_KEY=canary and sk-ant-canary"); strings.Contains(got, "canary") {
+		t.Errorf("a sentence shows it: %s", got)
+	}
+}
+
+// SHOW CREATE has the identity label. The screen and the clipboard do not;
+// the file e exports, which must make the same account, does.
+func TestIdentityIsLeftOutOfStatements(t *testing.T) {
+	const create = "CREATE OR REPLACE ACCOUNT home\n  SET provider = 'anthropic', claude_token FROM 'keychain:home', identity = 'it''s, someone@example.com'"
+	for _, tail := range []string{";\n", ", description = 'x, identity = y';\n"} {
+		r := fixture()
+		r.out["SHOW CREATE ACCOUNT home --skip-secrets"] = create + tail
+		dir := t.TempDir()
+		hs := newHarnessIn(t, 120, 40, dir, r)
+		hs.on(kAccount, "home").keys("c")
+		hs.shows("claude_token FROM 'keychain:home'"+strings.TrimSpace(tail), "identity label is left out")
+		hs.keys("y")
+		if v := hs.view() + strings.Join(hs.clip, ""); len(hs.clip) != 1 || strings.Contains(v, "someone@") {
+			t.Fatalf("shown or copied:\n%s", v)
+		}
+		hs.keys("esc", "e")
+		if b, err := os.ReadFile(filepath.Join(dir, "home.cpb")); err != nil || !strings.Contains(string(b), "someone@") {
+			t.Fatalf("the export: %v\n%s", err, b)
+		}
+	}
+	if s := "CREATE OR REPLACE ACCOUNT a\n  SET description = 'my identity = x';\n"; withoutIdentity(s) != s {
+		t.Errorf("changed: %s", withoutIdentity(s))
 	}
 }
 

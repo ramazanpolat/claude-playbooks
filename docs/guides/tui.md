@@ -119,7 +119,7 @@ own plan for it:
 - **`n`** makes a new playbook, account or env set.
 - **`:`** takes a statement as you would type it after `cpb`, with the same plan
   before it runs. What the menus do not cover, such as plugins and MCP servers,
-  is done here.
+  is done here. `INCLUDE` is not taken: run a file with `cpb APPLY`.
 
 ## Secrets
 
@@ -129,7 +129,7 @@ own plan for it:
 - **Set a secret as a reference**, such as `keychain:gh-token`. If you type the
   secret itself, it is masked as you type, and the form asks for a reference.
 - **An account's identity label** is left out, so a shared screen does not show
-  an e-mail address.
+  an e-mail address. The file `e` exports has it.
 
 ## Take it with you
 

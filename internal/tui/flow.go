@@ -54,11 +54,14 @@ func (m *Model) act(o obj) Cmd {
 	return m.push(&menu{title: title, o: o, as: as})
 }
 
+// boxSize is the room a step has in the box.
+func (m *Model) boxSize() (w, h int) { return max(10, min(76, m.w-2)-6), max(3, m.h-6) }
+
 func (m *Model) flowBox() string {
 	w := min(76, m.w-2)
-	in := max(10, w-6)
+	in, h := m.boxSize()
 	s := m.flow.top()
-	l := s.view(m, in, max(3, m.h-6))
+	l := s.view(m, in, h)
 	for i := range l {
 		l[i] = truncate(l[i], in)
 	}

@@ -12,9 +12,11 @@ import (
 // planJSON is what APPLY --dry-run --json prints (SPEC.md), as far as the
 // TUI shows it.
 type planJSON struct {
-	Schema int  `json:"schema"`
-	OK     bool `json:"ok"`
-	Error  *struct {
+	Schema int `json:"schema"`
+	// Files are those it read: stdin, and any INCLUDE.
+	Files []string `json:"files"`
+	OK    bool     `json:"ok"`
+	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 	Warnings   []planWarning `json:"warnings"`
@@ -67,6 +69,7 @@ type planStep struct {
 	drops    []string
 	in       input
 	applying bool
+	scroll   int // the first line in view of a plan longer than the box
 }
 
 type (
@@ -97,6 +100,11 @@ func (m *Model) plan(c change) Cmd {
 		}
 		if p.Schema != 1 {
 			return planMsg{id: id, err: "this cpb plans in a format the TUI does not know"}
+		}
+		if len(p.Files) > 1 {
+			// The file could change after this plan, and the apply would do
+			// what was never shown.
+			return planMsg{id: id, err: "INCLUDE reads another file, which may change between this plan and the change itself. Run it with cpb APPLY in a terminal."}
 		}
 		return planMsg{id: id, res: &p, notes: noteLines(notes)}
 	}
@@ -140,7 +148,7 @@ func (m *Model) planned(msg planMsg) {
 	if !ok {
 		return
 	}
-	s.res, s.notes, s.err = msg.res, msg.notes, msg.err
+	s.res, s.notes, s.err, s.scroll = msg.res, msg.notes, msg.err, 0
 	if s.res == nil {
 		return
 	}
@@ -216,7 +224,18 @@ func (s *planStep) key(m *Model, k tea.KeyPressMsg) Cmd {
 	if s.applying {
 		return nil // it runs to its end
 	}
+	w, h := m.boxSize()
+	lines := len(s.body(m, w))
 	switch t := k.String(); {
+	case t == "up":
+		s.scroll = max(0, s.scroll-1)
+	case t == "down":
+		s.scroll = min(planEnd(lines, h), s.scroll+1)
+	case t == "pgup":
+		s.scroll = max(0, s.scroll-(h-1))
+	case t == "pgdown", t == "enter" && s.scroll < planEnd(lines, h):
+		// Nothing is applied before its whole plan was in view.
+		s.scroll = min(planEnd(lines, h), s.scroll+h-1)
 	case t == "enter" && s.res != nil && s.err == "" && s.nothing():
 		m.flow = nil
 	case t == "enter" && s.ready():
@@ -276,7 +295,31 @@ func (m *Model) applied(msg applyMsg) Cmd {
 
 var verdictWords = map[string]string{"created": "Creates", "changed": "Changes", "dropped": "Deletes"}
 
+// planEnd is how far a plan of n lines scrolls in h: its last line in view,
+// over the one that says there is more.
+func planEnd(n, h int) int {
+	if n <= h {
+		return 0
+	}
+	return n - (h - 1)
+}
+
 func (s *planStep) view(m *Model, w, h int) []string {
+	l := s.body(m, w)
+	end := planEnd(len(l), h)
+	if end == 0 {
+		return l
+	}
+	from := min(s.scroll, end)
+	more := "↑ " + plural(from, "line") + " above"
+	if from < end {
+		more = "↓ " + plural(end-from, "more line") + ", enter shows them"
+	}
+	return append(l[from:from+h-1:from+h-1], fg(m.th.warn).Render(more))
+}
+
+// body is the whole plan, in w cells.
+func (s *planStep) body(m *Model, w int) []string {
 	th := m.th
 	var out []string
 	for _, l := range wrap(maskStatement(s.c.stmt), w) {
@@ -354,12 +397,12 @@ func (s *planStep) view(m *Model, w, h int) []string {
 				if a.Network {
 					t = strings.TrimSuffix(t, ".") + ", from the network."
 				}
-				say(maskStatement(t), nil)
+				say(maskText(t), nil)
 			}
 		}
 	}
 	for _, n := range s.notes {
-		say(maskStatement(n), warn)
+		say(maskText(n), warn)
 	}
 	for _, p := range s.drops {
 		if n := len(m.st.sessionsOf(p)); n > 0 {

@@ -4319,6 +4319,8 @@ and each change.
   `EXPLAIN PLAYBOOK`: the variables a launch gets, with the layer each comes
   from.
 - **An account's `identity` label is not shown**: it may be an e-mail address.
+  The `SHOW CREATE ACCOUNT` text leaves it out too, with a comment that says so.
+  The file `e` exports has it, since it must make the same account.
 - **The selection stays on its object** when the rows are sorted again.
 
 **Session states**, the ones that need a look first:
@@ -4345,6 +4347,10 @@ twentieth.
 - **`enter` there applies it**, through `APPLY /dev/stdin`: the same text, byte
   for byte. Nothing else applies anything. `esc` goes back a step, and a
   form keeps what was typed.
+- **A plan longer than the box** scrolls, and `enter` shows the rest of it before
+  it applies anything.
+- **`INCLUDE` is refused**: the file is read again by the apply, so it could do
+  what the plan did not show.
 - **What cpb refuses** shows cpb's reason and cannot be applied. A statement
   that fails stays on screen with its error.
 - **Deleting a playbook** takes its name, typed; only then is `--yes` passed.

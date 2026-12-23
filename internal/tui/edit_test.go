@@ -119,6 +119,52 @@ func TestPlanSaysWhatItDoes(t *testing.T) {
 	}
 }
 
+// A plan longer than the box: enter shows the rest of it before it applies.
+func TestLongPlanIsShownWhole(t *testing.T) {
+	hs := newHarness(t, 80, 24)
+	hs.keys("2", ":")
+	hs.clear()
+	hs.typed("ALTER PLAYBOOK alpha SET statusline.command = '" + strings.Repeat("echo word; ", 150) + "'")
+	hs.keys("enter")
+	hs.shows("enter shows them")
+	if strings.Contains(hs.view(), "Changes playbook alpha.") {
+		t.Fatalf("it fits, so this tests nothing:\n%s", hs.view())
+	}
+	for i := 0; !strings.Contains(hs.view(), "Changes playbook alpha."); i++ {
+		if n := len(hs.r.applies); n != 1 || i > 20 {
+			t.Fatalf("%d calls after %d pages:\n%s", n, i, hs.view())
+		}
+		hs.keys("enter")
+	}
+	hs.keys("up")
+	hs.shows("enter shows them")
+	hs.keys("down", "enter")
+	if n := len(hs.r.applies); n != 2 || hs.r.applies[1].stmts != hs.r.applies[0].stmts {
+		t.Fatalf("not applied at its end: %v\n%s", hs.r.applies, hs.view())
+	}
+}
+
+// An included file is read again by the apply, so it could do what the plan
+// did not show.
+func TestIncludeIsRefused(t *testing.T) {
+	hs := newHarness(t, 100, 30)
+	hs.r.plan = strings.Replace(planOf("DROP", "PLAYBOOK", "{\"kind\":\"playbook\",\"name\":\"alpha\"}", "dropped", "", ""),
+		"\"schema\":1", "\"schema\":1,\"files\":[\"/dev/stdin\",\"/home/me/x.cpb\"]", 1)
+	if !strings.Contains(hs.r.plan, "x.cpb") {
+		t.Fatal("not planted")
+	}
+	hs.keys("2", ":")
+	hs.clear()
+	hs.typed("INCLUDE '/home/me/x.cpb'")
+	hs.keys("enter")
+	hs.shows("INCLUDE reads another file")
+	hs.typed("alpha")
+	hs.keys("enter")
+	if n := len(hs.r.applies); n != 1 {
+		t.Fatalf("it was applied: %v", hs.r.applies)
+	}
+}
+
 // While a statement is applied nothing interrupts it: ctrl+c quits after it.
 func TestQuitWaitsForAnApply(t *testing.T) {
 	hs := newHarness(t, 100, 30)

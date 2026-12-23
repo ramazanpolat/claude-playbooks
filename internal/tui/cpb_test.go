@@ -303,3 +303,33 @@ func TestEditsOnRealCpb(t *testing.T) {
 		t.Fatalf("env sets: %s", out)
 	}
 }
+
+// What cpb itself says of an INCLUDE and of an account's identity.
+func TestIncludeAndIdentityOnRealCpb(t *testing.T) {
+	hs, _ := realCpb(t)
+	inc := filepath.Join(hs.m.o.Home, "more.cpb")
+	if err := os.WriteFile(inc, []byte("CREATE ENV fromfile;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"INCLUDE '" + inc + "'", "CREATE ENV typed; INCLUDE '" + inc + "'"} {
+		hs.keys("4", ":")
+		hs.clear()
+		hs.typed(s)
+		hs.keys("enter")
+		hs.shows("INCLUDE reads another file")
+		hs.keys("enter", "esc", "esc")
+	}
+	if n := len(hs.m.st.Envs); n != 0 {
+		t.Fatalf("%d env sets were made", n)
+	}
+	hs.keys(":")
+	hs.clear()
+	hs.typed("CREATE ACCOUNT a SET provider = 'anthropic', auth = 'claude_login', identity = 'someone@example.com', description = 'mine'")
+	hs.keys("enter")
+	hs.confirm()
+	hs.on(kAccount, "a").keys("c")
+	hs.shows("auth = 'claude_login', description = 'mine';", "identity label is left out")
+	if strings.Contains(hs.view(), "someone@") {
+		t.Fatalf("shown:\n%s", hs.view())
+	}
+}

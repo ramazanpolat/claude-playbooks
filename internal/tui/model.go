@@ -558,6 +558,9 @@ func (m *Model) showCreate(o obj) Cmd {
 	r := m.o.Runner
 	return func() Msg {
 		body, err := showCreate(r, object, o.id)
+		if object == "ACCOUNT" {
+			body = withoutIdentity(body)
+		}
 		return textMsg{title: "SHOW CREATE " + object + " " + o.id, stmt: "SHOW CREATE " + object + " " + o.id + " --skip-secrets", body: body, err: err}
 	}
 }
