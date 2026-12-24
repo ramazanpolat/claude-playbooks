@@ -190,44 +190,51 @@ func lockRegistry() (unlock func(), err error) {
 	}, nil
 }
 
-// scanPlaybooksDirArg removes the registry flag --playbooks-dir (both the
-// `--playbooks-dir X` and `--playbooks-dir=X` forms) from args and returns
-// the remaining arguments plus the flag's last value ("" when absent). The
-// flag-forwarding commands (run, start, update) keep the flag out of what
-// they pass on to `claude` or a delegated script; run and update also apply
-// the value to this process's registry resolution (takePlaybooksDirArg) so
-// their lookup agrees with multicall dispatch. A valueless trailing
-// --playbooks-dir is an error, as it would be for cobra. A bare `--` ends
-// the scan: everything after it is forwarded verbatim, never intercepted.
-func scanPlaybooksDirArg(args []string) (rest []string, dir string, err error) {
+// scanGlobalFlags removes the root command's two global flags,
+// --playbooks-dir and --launcher-dir (both the `--flag X` and `--flag=X`
+// forms), from args and returns the remaining arguments plus each flag's
+// last value ("" when absent). run and start parse no flags of their own
+// through cobra, so they keep the global ones out of what they read as the
+// name or path and out of what they pass on to `claude`. A valueless
+// trailing flag is an error, as it would be for cobra. A bare `--` ends the
+// scan: everything after it is forwarded verbatim, never intercepted.
+func scanGlobalFlags(args []string) (rest []string, playbooksDir, launcherDir string, err error) {
+	dirs := map[string]*string{"--playbooks-dir": &playbooksDir, "--launcher-dir": &launcherDir}
 	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "--":
-			return append(rest, args[i:]...), dir, nil
-		case args[i] == "--playbooks-dir" && i+1 < len(args):
-			dir = args[i+1]
-			i++
-		case args[i] == "--playbooks-dir":
-			return nil, "", fmt.Errorf("flag needs an argument: --playbooks-dir")
-		case strings.HasPrefix(args[i], "--playbooks-dir="):
-			dir = strings.TrimPrefix(args[i], "--playbooks-dir=")
-		default:
-			rest = append(rest, args[i])
+		if args[i] == "--" {
+			return append(rest, args[i:]...), playbooksDir, launcherDir, nil
 		}
+		flag, value, inline := strings.Cut(args[i], "=")
+		dst, ok := dirs[flag]
+		if !ok {
+			rest = append(rest, args[i])
+			continue
+		}
+		if !inline {
+			if i+1 >= len(args) {
+				return nil, "", "", fmt.Errorf("flag needs an argument: %s", flag)
+			}
+			i++
+			value = args[i]
+		}
+		*dst = value
 	}
-	return rest, dir, nil
+	return rest, playbooksDir, launcherDir, nil
 }
 
-// takePlaybooksDirArg scans like scanPlaybooksDirArg and applies the value
-// to this process's registry resolution (last value wins, empty ignored),
-// so run and update resolve the same registry multicall dispatch did.
-func takePlaybooksDirArg(args []string) ([]string, error) {
-	rest, dir, err := scanPlaybooksDirArg(args)
+// takeGlobalFlags scans like scanGlobalFlags and applies the values to this
+// process (last value wins, empty ignored), so run and start resolve the
+// same registry multicall dispatch did.
+func takeGlobalFlags(args []string) ([]string, error) {
+	rest, playbooksDir, launcherDir, err := scanGlobalFlags(args)
 	if err != nil {
 		return nil, err
 	}
-	if dir != "" {
-		config.PlaybooksDir = dir
+	if playbooksDir != "" {
+		config.PlaybooksDir = playbooksDir
+	}
+	if launcherDir != "" {
+		config.LauncherDir = launcherDir
 	}
 	return rest, nil
 }
@@ -247,7 +254,7 @@ func applyRegistryOverrides(args []string) {
 	// The scan error is ignored here on purpose: dispatch only needs the
 	// value when present, and the command's own authoritative scan reports
 	// the malformed form.
-	if _, dir, _ := scanPlaybooksDirArg(args); dir != "" {
+	if _, dir, _, _ := scanGlobalFlags(args); dir != "" {
 		config.PlaybooksDir = dir
 	}
 }

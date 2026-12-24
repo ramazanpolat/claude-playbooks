@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -55,7 +56,7 @@ func runStart(cmd *cobra.Command, args []string) error {
 	// may reference, so it is applied to this process exactly as run does
 	// (and kept out of the args forwarded to claude).
 	original := args
-	args, err := takePlaybooksDirArg(args)
+	args, err := takeGlobalFlags(args)
 	if err != nil {
 		return err
 	}
@@ -109,6 +110,12 @@ func runStart(cmd *cobra.Command, args []string) error {
 	}
 
 	path := rest[0]
+	if strings.HasPrefix(path, "-") {
+		// A mistyped or misplaced flag, not a directory to create. Only the
+		// part before "=" is shown: what follows may be a value.
+		shown, _, _ := strings.Cut(path, "=")
+		return fmt.Errorf("start takes no path that begins with \"-\" (%q). For a directory of that name, write ./-name", shown)
+	}
 	claudeArgs, more, err := takeRunFlags(rest[1:], &sopts, wrapper)
 	if err != nil {
 		return err

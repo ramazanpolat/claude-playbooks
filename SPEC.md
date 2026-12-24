@@ -3897,7 +3897,7 @@ CLAUDE_CONFIG_DIR=~/.claude-playbooks/<name> claude [claude-flags...]
 
 (For a linked playbook, `CLAUDE_CONFIG_DIR` is the directory its link names; see `CREATE PLAYBOOK <name> LINK <dir>`.)
 
-Flag parsing is disabled so arbitrary `claude` flags pass through, with one check: a `--settings` among them (`--settings <file>`, `--settings=<file>`, or inline JSON) that sets an account's variable in its `env` or names an `apiKeyHelper` refuses the launch, as the settings files do (see *Derived at launch*). The global `--playbooks-dir` flag is extracted from the argument list before forwarding; launch flags are extracted from the leading positions described above.
+Flag parsing is disabled so arbitrary `claude` flags pass through, with one check: a `--settings` among them (`--settings <file>`, `--settings=<file>`, or inline JSON) that sets an account's variable in its `env` or names an `apiKeyHelper` refuses the launch, as the settings files do (see *Derived at launch*). The global flags `--playbooks-dir` and `--launcher-dir` are extracted from the argument list before forwarding, wherever they stand before a literal `--`, here and for `start`; launch flags are extracted from the leading positions described above.
 
 **Resume guard.** There is no resume command: `--resume` and `--continue` are `claude`'s flags and pass through. Before `claude` starts, a local launch refuses to resume a session that is live, or one that ran in another folder; the rules and messages are in *SHOW SESSIONS*.
 
@@ -3986,7 +3986,7 @@ CLAUDE_CONFIG_DIR=/tmp/scratch claude [claude-flags...]
 | `--delete` | Delete the directory when the session ends |
 | `--env-set`, `--env`, `--block`, `--env-file` | One-off environment layers; see `run` |
 
-All wrapper flags, `--delete` included, are recognised only as a **leading run** before the path and again immediately after it; the first other argument, or a literal `--`, ends the run and everything from there on is `claude`'s verbatim. A `--delete` that appears later -- after another `claude` argument, as the value of a `claude` flag such as `-p --delete`, or after `--` -- is forwarded, never treated as permission to remove the directory. `--` is never accepted as the path itself (`path required`).
+All wrapper flags, `--delete` included, are recognised only as a **leading run** before the path and again immediately after it; the first other argument, or a literal `--`, ends the run and everything from there on is `claude`'s verbatim. A `--delete` that appears later -- after another `claude` argument, as the value of a `claude` flag such as `-p --delete`, or after `--` -- is forwarded, never treated as permission to remove the directory. `--` is never accepted as the path itself (`path required`), nor is a path that begins with `-`: it is a mistyped or misplaced flag, and a directory of that name is written `./-name`.
 
 `--delete` runs after `claude` exits regardless of exit code. If deletion fails, a warning is printed to stderr but the tool preserves `claude`'s exit code.
 
@@ -3994,6 +3994,7 @@ All wrapper flags, `--delete` included, are recognised only as a **leading run**
 - Path exists and is a file → `"/tmp/foo" is not a directory`
 - Cannot create directory → `could not create "/tmp/foo": <reason>`
 - No path given → `path required`
+- Path begins with `-` → `start takes no path that begins with "-" ("--flag"). For a directory of that name, write ./-name` (nothing after an `=` is shown)
 - `claude` not on PATH → same as `run`
 
 ### Launchers

@@ -357,7 +357,7 @@ func forwardToSandboxHost(host, subcommand string, original []string, opts *sand
 		}
 	}
 	var f []string
-	if _, dir, err := scanPlaybooksDirArg(original); err == nil && dir != "" {
+	if _, dir, _, err := scanGlobalFlags(original); err == nil && dir != "" {
 		f = append(f, "--playbooks-dir="+dir)
 	}
 	sandbox := "--sandbox"
