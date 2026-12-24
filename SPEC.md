@@ -4102,9 +4102,10 @@ Refused, each with its line and reason:
   credentials, the models): where requests go is your account's, picked
   with `--account`;
 - **a credential-looking literal, even `AS PLAINTEXT`:** a shared recipe
-  carries no secret, only a reference. This is the grammar's own rule, so a
-  value that cannot be a secret passes: empty, an integer, `true` or
-  `false` (`MAX_THINKING_TOKENS=8000`);
+  carries no secret, only a reference. This is the grammar's own rule, by the
+  key's name or the value's shape (see [Redaction](#redaction)), so under
+  such a name a value that cannot be a secret passes: empty, an integer,
+  `true` or `false` (`MAX_THINKING_TOKENS=8000`);
 - **an MCP server URL carrying credentials** (`https://user:token@…`);
 - **a local directory source** for a marketplace or a skill, and a skill from
   `http://` or `file://`;
