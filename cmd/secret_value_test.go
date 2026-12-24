@@ -32,6 +32,10 @@ func TestCredentialValueUnderAPlainNameIsRefused(t *testing.T) {
 	if err := stmtErr(t, "ALTER PLAYBOOK p ADD MCP SERVER m URL https://mcp.example.com HEADER X-Any "+madeUpKey); err == nil || !strings.Contains(err.Error(), "X-Any carries a credential") || strings.Contains(err.Error(), madeUpKey) {
 		t.Errorf("an MCP header: %v", err)
 	}
+	bearer := "Bearer " + strings.Repeat("abcdefgh", 4) // no digit in it: a header's start is enough
+	if _, err := quotedStmt(t, "ALTER PLAYBOOK p ADD MCP SERVER m URL 'https://mcp.example.com' HEADER 'X-Any' '"+bearer+"'"); err == nil || !strings.Contains(err.Error(), "X-Any carries a credential") || strings.Contains(err.Error(), bearer) {
+		t.Errorf("an MCP header, Bearer: %v", err)
+	}
 	if out := mustStmt(t, "ALTER PLAYBOOK p SET VAR OPENAI="+madeUpKey+" AS PLAINTEXT"); !strings.Contains(out, "OPENAI (plaintext)") || strings.Contains(out, madeUpKey) {
 		t.Errorf("AS PLAINTEXT:\n%s", out)
 	}
@@ -74,17 +78,18 @@ func TestStoredCredentialValueUnderAPlainNameIsHidden(t *testing.T) {
 func TestShowCreateLeavesOutAnMCPCredentialValue(t *testing.T) {
 	root := sandboxDefaultRoot(t)
 	writePlaybook(t, root, "p", nil)
-	servers := `{"mcpServers": {"a": {"command": "x", "env": {"OPENAI": "` + madeUpKey + `"}},
+	servers := `{"mcpServers": {"a": {"command": "x", "env": {"OPENAI": "` + madeUpKey + `", "AUTHORIZATION": "abcdefgh"}},
 		"b": {"type": "http", "url": "https://mcp.example.com", "headers": {"X-Any": "` + madeUpKey + `"}},
+		"d": {"type": "http", "url": "https://mcp.example.com", "headers": {"X-Any": "Bearer abcdefghabcdefgh"}},
 		"c": {"command": "x", "env": {"LOG_LEVEL": "info"}}}}`
 	if err := os.WriteFile(filepath.Join(root, "p", ".claude.json"), []byte(servers), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out := mustStmt(t, "SHOW CREATE PLAYBOOK p --skip-secrets") + mustStmt(t, "SHOW PLAYBOOK p") + mustStmt(t, "SHOW PLAYBOOK p --json")
-	if strings.Contains(out, madeUpKey) {
+	if strings.Contains(out, madeUpKey) || strings.Contains(out, "abcdefgh") {
 		t.Fatalf("shown:\n%s", strings.ReplaceAll(out, madeUpKey, "<key>"))
 	}
-	for _, want := range []string{"-- MCP SERVER a holds a credential as a literal", "-- MCP SERVER b holds a credential as a literal", "ADD MCP SERVER c COMMAND"} {
+	for _, want := range []string{"-- MCP SERVER a holds a credential as a literal", "-- MCP SERVER b holds a credential as a literal", "-- MCP SERVER d holds a credential as a literal", "ADD MCP SERVER c COMMAND"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q:\n%s", want, out)
 		}

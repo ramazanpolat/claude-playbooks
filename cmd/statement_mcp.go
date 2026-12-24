@@ -357,7 +357,7 @@ func describeMCP(configDir string, m *manifest.Manifest) []mcpServerJSON {
 		if json.Unmarshal(state[name], &cfg) != nil {
 			continue
 		}
-		s := mcpServerJSON{Name: name, Transport: cfg.Type, Env: mcpValues(cfg.Env, refs), Headers: mcpValues(cfg.Headers, refs)}
+		s := mcpServerJSON{Name: name, Transport: cfg.Type, Env: mcpValues(cfg.Env, refs, literalMCPValue), Headers: mcpValues(cfg.Headers, refs, literalHeader)}
 		if s.Transport == "" {
 			s.Transport = "stdio"
 		}
@@ -372,7 +372,7 @@ func describeMCP(configDir string, m *manifest.Manifest) []mcpServerJSON {
 	return out
 }
 
-func mcpValues(values map[string]string, refs map[string]string) []varJSON {
+func mcpValues(values map[string]string, refs map[string]string, literal func(k, v string) varJSON) []varJSON {
 	out := []varJSON{}
 	keys := make([]string, 0, len(values))
 	for k := range values {
@@ -385,7 +385,7 @@ func mcpValues(values map[string]string, refs map[string]string) []varJSON {
 			out = append(out, varJSON{Key: k, Ref: strPtr(ref)})
 			continue
 		}
-		out = append(out, literalMCPValue(k, v))
+		out = append(out, literal(k, v))
 	}
 	return out
 }
@@ -400,6 +400,12 @@ func placeholderRef(v string, refs map[string]string) (string, bool) {
 	return ref, ok
 }
 
+// credentialHeader reports whether a header's literal is a credential, by
+// its name or, as the grammar refuses it, by how its value starts.
+func credentialHeader(k, v string) bool {
+	return grammar.CredentialHeader(k) && !credential.Plain(v) || credential.Begun(v) || credential.Shape(v) != ""
+}
+
 // literalMCPValue is a literal as SHOW prints it: a credential-looking key
 // (or header) is redacted, as a variable's would be.
 func literalMCPValue(k, v string) varJSON {
@@ -407,6 +413,14 @@ func literalMCPValue(k, v string) varJSON {
 		return varJSON{Key: k, Redacted: true}
 	}
 	return literalVar(k, v)
+}
+
+// literalHeader is literalMCPValue for a header, whose value is judged too.
+func literalHeader(k, v string) varJSON {
+	if credentialHeader(k, v) {
+		return varJSON{Key: k, Redacted: true}
+	}
+	return literalMCPValue(k, v)
 }
 
 // mcpCreateClauses turns a playbook's servers back into ADD MCP SERVER
@@ -460,11 +474,7 @@ func mcpCreateClauses(configDir string, m *manifest.Manifest) ([]grammar.Clause,
 					out = append(out, grammar.Var{Key: k, Ref: ref})
 					continue
 				}
-				named := credential.Key(k)
-				if kind == "H" {
-					named = grammar.CredentialHeader(k)
-				}
-				if named && !credential.Plain(v) || credential.Shape(v) != "" {
+				if kind == "H" && credentialHeader(k, v) || kind == "E" && credential.Literal(k, v) {
 					ok = false
 				}
 				out = append(out, grammar.Var{Key: k, Value: v})

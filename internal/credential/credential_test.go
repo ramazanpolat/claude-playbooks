@@ -1,6 +1,7 @@
 package credential
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 )
@@ -28,13 +29,15 @@ func TestKey(t *testing.T) {
 // alone by Begun.
 func TestShape(t *testing.T) {
 	for v, kind := range map[string]string{
-		"sk-ant-" + run:                     "an Anthropic key",
+		"sk-ant-api03-" + run:               "an Anthropic key",
 		"sk-proj-" + run:                    "an API key (sk-...)",
 		"rk-" + run:                         "an API key (rk-...)",
 		"ghp_" + run:                        "a GitHub token",
 		"github_pat_" + run:                 "a GitHub token",
 		"glpat-" + run:                      "a GitLab token",
 		"xoxb-" + run:                       "a Slack token",
+		"xoxc-" + run:                       "a Slack token",
+		"xoxd-" + run:                       "a Slack token",
 		"xoxe-" + run:                       "a Slack token",
 		"AKIA" + caps:                       "an AWS access key",
 		"ASIA" + caps:                       "an AWS access key",
@@ -43,14 +46,19 @@ func TestShape(t *testing.T) {
 		"npm_" + run:                        "an npm token",
 		"eyJ" + run + "." + run + "." + run: "a JSON web token",
 		"Bearer " + run:                     "an Authorization value",
-		"basic " + run + "==":               "an Authorization value",
+		"Basic " + base64.StdEncoding.EncodeToString([]byte("user:made-up")): "an Authorization value",
+		"sk-" + strings.Repeat("aB3dE6gH", 6):                                "an API key (sk-...)",
+		"sk-proj-aB3dE6gH-jK9m_N2pQ5sT8vW-x1yZ4":                             "an API key (sk-...)",
+		"sk-" + strings.Repeat("0f3a", 8):                                    "an API key (sk-...)",
+		"sk-or-v1-" + strings.Repeat("0f3a", 16):                             "an API key (sk-...)",
+		"AIza" + run[:34] + "-":                                              "a Google API key",
 	} {
 		for _, in := range []string{v, "'" + v + "'", "x=" + v + ",y=1", "https://api.example.com/?k=" + v} {
 			if got := Shape(in); got != kind {
 				t.Errorf("%q: %q, want %q", in, got, kind)
 			}
 		}
-		if !Begun(v[:len(v)-10]) || !Begun("'"+v) {
+		if !Begun(v[:max(len(v)-10, 8)]) || !Begun("'"+v) {
 			t.Errorf("%q: its start is not seen", v)
 		}
 	}
@@ -64,11 +72,17 @@ func TestShapeLeavesSettingsAlone(t *testing.T) {
 		"0123456789abcdef0123456789abcdef01234567", "11111111-1111-4111-8111-111111111111",
 		"sha256:" + strings.Repeat("0f", 32), "/home/user/projects/my-long-project-name-for-the-team-2",
 		"https://proxy.example.com:8443/v1", "npm_config_registry", "Bearer ${GATEWAY}", "basic internationalization",
+		"/home/user/projects/sk-data-pipeline-configuration", "sk-data-pipeline-configuration-v2", "sk-learn-preprocessing-1-5-2-py312",
+		"sk-ant-colony-optimization-v2", "rk-staging-eu-central-cluster-node", "rk-staging-eu-central-1-cluster-node-07",
+		"basic subscription-tier-2024-annual", "basic subscriptiontier2024annual", "Bearer service-account-v2-of-the-gateway",
 		"bearer token-for-the-gateway-account", "sk-ant-...", "keychain:pilot/some-service-name",
 	} {
 		if got := Shape(v); got != "" {
 			t.Errorf("%q: taken for %s", v, got)
 		}
+	}
+	if !Plain("123456789012345678") || !Plain("-1") || Plain(strings.Repeat("9", 30)) || !Literal("API_KEY", strings.Repeat("9", 30)) {
+		t.Error("Plain: a number too long to count anything is a setting, or a short one is not")
 	}
 	if Literal("MAX_THINKING_TOKENS", "8000") || !Literal("MAX_THINKING_TOKENS", "x") || !Literal("OPENAI", "sk-"+run) || Literal("OPENAI", "gpt") {
 		t.Error("Literal: the name rule or the value rule is not applied")

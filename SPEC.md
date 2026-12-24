@@ -1003,8 +1003,8 @@ known credential's shape whatever its key (`SET VAR OPENAI=sk-…`), is
 refused, naming the key and never the value, and pointing at
 `SET K FROM '<ref>'`. Both rules are the ones SHOW redacts by (see
 [Redaction](#redaction)). Under a credential's name, a value that cannot be
-a secret is let through: empty,
-an integer, or `true`/`false`, so `SET VAR MAX_THINKING_TOKENS=8000` works.
+a secret is let through: empty, an integer of at most 18 digits, or
+`true`/`false`, so `SET VAR MAX_THINKING_TOKENS=8000` works.
 **`AS PLAINTEXT` stores one knowingly**, for a pilot
 without a secret helper: `SET VAR SENTRY_AUTH_TOKEN=… AS PLAINTEXT` (an
 account's credential the same way: `CREATE ACCOUNT … SET …, auth_token = '…'
@@ -2018,12 +2018,16 @@ and, for a remote server, its request headers (`HEADER`). `DROP MCP SERVER
   the session's environment, as every `SET … FROM` value is, and in no file.
   A header's reference resolves to the whole value: store
   `Bearer <token>`, not the bare token.
-- **Credentials take a reference, always.** A credential-looking `VAR` key or
-  `HEADER` name (the variable rule, plus `Authorization`, `Proxy-Authorization`
-  and `Cookie`), and any value with a known credential's shape, must use
-  `FROM '<ref>'`; a literal is refused, and `AS
+- **Credentials take a reference, always.** A `VAR` or a `HEADER` whose name
+  looks like a credential's (the variable rule; for a header also
+  `Authorization`, `Proxy-Authorization` and `Cookie`), or whose value has a
+  known credential's shape ([Redaction](#redaction)), must use
+  `FROM '<ref>'`. For a header the start of a shape is enough: `Bearer …`
+  and `Basic …` always take a reference. A literal is refused, and `AS
   PLAINTEXT` is not accepted on an MCP server, because the literal would be
-  written into Claude's config. Other literals are written as given.
+  written into Claude's config. `COMMAND`, `ARGS` and `URL` are not judged
+  this way (a `URL` with `user:password@` is refused): they are written and
+  shown as given, so a credential does not belong there.
 - `DROP MCP SERVER` also forgets the references it derived.
 - **Visible.** `SHOW PLAYBOOK --json` has `"mcp_servers"`: name, transport,
   command and args or URL, and env and headers as variable objects (a
@@ -2658,18 +2662,23 @@ password, and guessing "directory" is the assumption that leaks.
 
 **A value with a known credential's shape is masked whatever its key**
 (`OPENAI=sk-…`), wherever in the value it stands
-(`OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer …'`). The shapes are the
-ones issuers document, each its own start and a minimum length after it:
+(`OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer …'`). Each shape is a start
+and what must follow it:
 
 | Shape | Starts with |
 |---|---|
-| Anthropic key, API key | `sk-ant-`, `sk-`, `rk-` |
+| Anthropic key | `sk-ant-api03-` and its other kinds (`admin`, `oat`, `ort`, `sid`) |
+| API key | `sk-`, `rk-`, then a random part |
 | GitHub, GitLab token | `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`; `glpat-` |
 | Slack token | `xoxb-`, `xoxp-` and the other `xox?-` kinds |
 | AWS access key, Google API key | `AKIA`, `ASIA`; `AIza` |
 | Hugging Face, npm token | `hf_`, `npm_` |
 | JSON web token | `eyJ`, three parts with dots |
-| `Authorization` value | `Bearer ` or `Basic ` and a run with a digit in it |
+| `Authorization` value | `Bearer `, then a random part; `Basic `, then the base64 of `user:password` |
+
+A random part is what no one types as a word: 8 or more letters and digits
+in a row with a capital, a small letter and a digit among them, or 24 or
+more with a digit. So `sk-data-pipeline-configuration-v2` is a name.
 
 This rule is narrow where the name rule is wide: a long run of letters and
 digits alone is as often a commit, a digest or an id, so it is shown. A
@@ -4104,8 +4113,8 @@ Refused, each with its line and reason:
 - **a credential-looking literal, even `AS PLAINTEXT`:** a shared recipe
   carries no secret, only a reference. This is the grammar's own rule, by the
   key's name or the value's shape (see [Redaction](#redaction)), so under
-  such a name a value that cannot be a secret passes: empty, an integer,
-  `true` or `false` (`MAX_THINKING_TOKENS=8000`);
+  such a name a value that cannot be a secret passes: empty, an
+  integer of at most 18 digits, `true` or `false` (`MAX_THINKING_TOKENS=8000`);
 - **an MCP server URL carrying credentials** (`https://user:token@…`);
 - **a local directory source** for a marketplace or a skill, and a skill from
   `http://` or `file://`;

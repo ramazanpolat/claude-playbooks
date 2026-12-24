@@ -10,6 +10,7 @@ import (
 
 	"github.com/ramazanpolat/claude-playbooks/internal/auth"
 	"github.com/ramazanpolat/claude-playbooks/internal/config"
+	"github.com/ramazanpolat/claude-playbooks/internal/credential"
 	"github.com/ramazanpolat/claude-playbooks/internal/grammar"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 	"github.com/ramazanpolat/claude-playbooks/internal/playbook"
@@ -258,7 +259,7 @@ func clauseGuards(st *grammar.Stmt, c grammar.Clause, branch, subdir string) []a
 		add(guardFetch, "installs playbook %s from %s", st.Name, src)
 	case grammar.SetVar:
 		for _, v := range c.Vars {
-			if credKey(v.Key) {
+			if credKey(v.Key) || credential.Shape(v.Value) != "" {
 				if c.Plaintext {
 					add(guardCredential, "stores %s as plaintext", v.Key)
 				} else {

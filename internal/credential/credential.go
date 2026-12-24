@@ -5,9 +5,13 @@
 package credential
 
 import (
+	"bytes"
+	"encoding/base64"
 	"regexp"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 )
 
 // What marks a key as credential-looking. No env set field carries a
@@ -65,7 +69,8 @@ func Key(key string) bool {
 	return false
 }
 
-var plainNumber = regexp.MustCompile(`^-?[0-9]+$`)
+// plainNumber is a count or a limit; a longer run of digits may be a key.
+var plainNumber = regexp.MustCompile(`^-?[0-9]{1,18}$`)
 
 // Plain reports whether a value cannot be a secret, so that a
 // credential-looking key holding it is a setting: MAX_THINKING_TOKENS=8000,
@@ -81,27 +86,55 @@ func Literal(key, value string) bool {
 	return Key(key) && !Plain(value) || Shape(value) != ""
 }
 
-// shapes are the well-known credential shapes: how each starts, and what
-// follows. Only a shape an issuer documents belongs here. A long run of
-// letters and digits is as often a commit, a digest or an id, and a value
-// refused or hidden by mistake is a setting nobody can read.
+// shapes are the well-known credential shapes: how each starts, what
+// follows, and, where an ordinary name or sentence may start so too, a
+// check of the whole. A long run of letters and digits is as often a
+// commit, a digest or an id, and a value refused or hidden by mistake is a
+// setting nobody can use.
 var shapes = []struct {
 	kind, start, rest string
-	digit             bool // only with a digit in it: the start is a word of prose too
+	check             func(match string) bool
 }{
-	{kind: "an Anthropic key", start: `sk-ant-`, rest: `[A-Za-z0-9_-]{10,}`},
-	{kind: "an API key (sk-...)", start: `sk-`, rest: `[A-Za-z0-9_-]{20,}`},
-	{kind: "an API key (rk-...)", start: `rk-`, rest: `[A-Za-z0-9_-]{20,}`},
+	{kind: "an Anthropic key", start: `sk-ant-`, rest: `(?:api|admin|oat|ort|sid)[0-9]{2}-[A-Za-z0-9_-]{10,}`},
+	{kind: "an API key (sk-...)", start: `sk-`, rest: `[A-Za-z0-9_-]{20,}`, check: random},
+	{kind: "an API key (rk-...)", start: `rk-`, rest: `[A-Za-z0-9_-]{20,}`, check: random},
 	{kind: "a GitHub token", start: `gh[opsur]_`, rest: `[A-Za-z0-9]{20,}`},
 	{kind: "a GitHub token", start: `github_pat_`, rest: `[A-Za-z0-9_]{20,}`},
 	{kind: "a GitLab token", start: `glpat-`, rest: `[A-Za-z0-9_-]{20,}`},
-	{kind: "a Slack token", start: `xox[abeoprs]-`, rest: `[A-Za-z0-9-]{10,}`},
+	{kind: "a Slack token", start: `xox[a-z]-`, rest: `[A-Za-z0-9-]{10,}`},
 	{kind: "an AWS access key", start: `A[KS]IA[0-9A-Z]`, rest: `[0-9A-Z]{15}\b`},
-	{kind: "a Google API key", start: `AIza`, rest: `[0-9A-Za-z_-]{35}\b`},
+	{kind: "a Google API key", start: `AIza`, rest: `[0-9A-Za-z_-]{35}(?:[^0-9A-Za-z_-]|$)`},
 	{kind: "a Hugging Face token", start: `hf_`, rest: `[A-Za-z0-9]{20,}`},
 	{kind: "an npm token", start: `npm_`, rest: `[A-Za-z0-9]{20,}`},
 	{kind: "a JSON web token", start: `eyJ`, rest: `[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`},
-	{kind: "an Authorization value", start: `(?i:bearer|basic) `, rest: `[A-Za-z0-9._~+/=-]{20,}`, digit: true},
+	{kind: "an Authorization value", start: `(?i:bearer) `, rest: `[A-Za-z0-9._~+/=-]{20,}`, check: random},
+	{kind: "an Authorization value", start: `(?i:basic) `, rest: `[A-Za-z0-9+/]{8,}`, check: basicAuth},
+}
+
+// random reports whether a match holds a part no one would type as a word:
+// 8 or more characters with a capital, a small letter and a digit among
+// them, or 24 or more small letters or capitals with a digit (a hex key).
+// So sk-data-pipeline-configuration-v2 is a name.
+func random(match string) bool {
+	for _, part := range strings.FieldsFunc(match, func(r rune) bool { return !strings.ContainsRune(alnum, r) }) {
+		if !strings.ContainsAny(part, alnum[:10]) {
+			continue
+		}
+		small, capital := strings.ContainsAny(part, alnum[10:36]), strings.ContainsAny(part, alnum[36:])
+		if small && capital && len(part) >= 8 || (small || capital) && len(part) >= 24 {
+			return true
+		}
+	}
+	return false
+}
+
+const alnum = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+// basicAuth reports whether what follows "Basic " is the base64 of
+// user:password, which is all it can be (RFC 7617).
+func basicAuth(match string) bool {
+	b, err := base64.RawStdEncoding.DecodeString(match[len("basic "):])
+	return err == nil && utf8.Valid(b) && bytes.IndexByte(b, ':') >= 0 && bytes.IndexFunc(b, unicode.IsControl) < 0
 }
 
 // Compiled on first use: every cpb command links this package, and few
@@ -128,7 +161,7 @@ var (
 func Shape(text string) string {
 	for i, re := range whole() {
 		for _, m := range re.FindAllString(text, -1) {
-			if !shapes[i].digit || strings.ContainsAny(m, "0123456789") {
+			if shapes[i].check == nil || shapes[i].check(m) {
 				return shapes[i].kind
 			}
 		}
