@@ -2022,8 +2022,10 @@ and, for a remote server, its request headers (`HEADER`). `DROP MCP SERVER
   looks like a credential's (the variable rule; for a header also
   `Authorization`, `Proxy-Authorization` and `Cookie`), or whose value has a
   known credential's shape ([Redaction](#redaction)), must use
-  `FROM '<ref>'`. For a header the start of a shape is enough: `Bearer …`
-  and `Basic …` always take a reference. A literal is refused, and `AS
+  `FROM '<ref>'`. A header's value is one too when it is `Bearer ` or
+  `Basic ` and 20 or more token characters, whatever they are; `Basic
+  authentication is required` and `Bearer ${TOKEN}` are written as given.
+  A literal is refused, and `AS
   PLAINTEXT` is not accepted on an MCP server, because the literal would be
   written into Claude's config. `COMMAND`, `ARGS` and `URL` are not judged
   this way (a `URL` with `user:password@` is refused): they are written and

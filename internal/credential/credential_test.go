@@ -64,6 +64,22 @@ func TestShape(t *testing.T) {
 	}
 }
 
+// After its scheme, a header's token is one whatever it is made of; a
+// sentence, a name and a placeholder are none.
+func TestHeaderValue(t *testing.T) {
+	letters := strings.Repeat("abcdefgh", 4)
+	for _, v := range []string{"Bearer " + letters, "bearer " + letters, "Basic " + letters, "Bearer " + run, "sk-" + run, "token ghp_" + run} {
+		if !HeaderValue(v) {
+			t.Errorf("%q is not taken for a credential", v)
+		}
+	}
+	for _, v := range []string{"", "core", "sk-learn-1.4.2", "Basic authentication is required", "2024-12-24", "Bearer ${TOKEN}", "Basic ${A_LONG_VARIABLE_NAME_OF_MINE}", "Bearer", "eyJ", "hf_hub"} {
+		if HeaderValue(v) {
+			t.Errorf("%q is taken for a credential", v)
+		}
+	}
+}
+
 // What is no known shape is a setting, however long: it is stored without
 // AS PLAINTEXT and shown.
 func TestShapeLeavesSettingsAlone(t *testing.T) {

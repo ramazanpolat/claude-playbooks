@@ -8,6 +8,7 @@ import (
 
 	"github.com/ramazanpolat/claude-playbooks/internal/config"
 	"github.com/ramazanpolat/claude-playbooks/internal/envset"
+	"github.com/ramazanpolat/claude-playbooks/internal/grammar"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 )
 
@@ -32,9 +33,14 @@ func TestCredentialValueUnderAPlainNameIsRefused(t *testing.T) {
 	if err := stmtErr(t, "ALTER PLAYBOOK p ADD MCP SERVER m URL https://mcp.example.com HEADER X-Any "+madeUpKey); err == nil || !strings.Contains(err.Error(), "X-Any carries a credential") || strings.Contains(err.Error(), madeUpKey) {
 		t.Errorf("an MCP header: %v", err)
 	}
-	bearer := "Bearer " + strings.Repeat("abcdefgh", 4) // no digit in it: a header's start is enough
+	bearer := "Bearer " + strings.Repeat("abcdefgh", 4) // no digit in it: the scheme says what it is
 	if _, err := quotedStmt(t, "ALTER PLAYBOOK p ADD MCP SERVER m URL 'https://mcp.example.com' HEADER 'X-Any' '"+bearer+"'"); err == nil || !strings.Contains(err.Error(), "X-Any carries a credential") || strings.Contains(err.Error(), bearer) {
 		t.Errorf("an MCP header, Bearer: %v", err)
+	}
+	for _, v := range []string{"sk-learn-1.4.2", "Basic authentication is required", "2024-12-24", "Bearer ${TOKEN}"} {
+		if _, err := grammar.ParseFile("ALTER PLAYBOOK p ADD MCP SERVER m URL 'https://mcp.example.com' HEADER 'X-Any' '" + v + "';"); err != nil {
+			t.Errorf("an MCP header, %s: %v", v, err)
+		}
 	}
 	if out := mustStmt(t, "ALTER PLAYBOOK p SET VAR OPENAI="+madeUpKey+" AS PLAINTEXT"); !strings.Contains(out, "OPENAI (plaintext)") || strings.Contains(out, madeUpKey) {
 		t.Errorf("AS PLAINTEXT:\n%s", out)
@@ -80,7 +86,8 @@ func TestShowCreateLeavesOutAnMCPCredentialValue(t *testing.T) {
 	writePlaybook(t, root, "p", nil)
 	servers := `{"mcpServers": {"a": {"command": "x", "env": {"OPENAI": "` + madeUpKey + `", "AUTHORIZATION": "abcdefgh"}},
 		"b": {"type": "http", "url": "https://mcp.example.com", "headers": {"X-Any": "` + madeUpKey + `"}},
-		"d": {"type": "http", "url": "https://mcp.example.com", "headers": {"X-Any": "Bearer abcdefghabcdefgh"}},
+		"d": {"type": "http", "url": "https://mcp.example.com", "headers": {"X-Any": "Bearer abcdefghabcdefghabcdefgh"}},
+		"e": {"type": "http", "url": "https://mcp.example.com", "headers": {"X-Client": "sk-learn-1.4.2", "X-Note": "Basic authentication is required"}},
 		"c": {"command": "x", "env": {"LOG_LEVEL": "info"}}}}`
 	if err := os.WriteFile(filepath.Join(root, "p", ".claude.json"), []byte(servers), 0o600); err != nil {
 		t.Fatal(err)
@@ -89,7 +96,7 @@ func TestShowCreateLeavesOutAnMCPCredentialValue(t *testing.T) {
 	if strings.Contains(out, madeUpKey) || strings.Contains(out, "abcdefgh") {
 		t.Fatalf("shown:\n%s", strings.ReplaceAll(out, madeUpKey, "<key>"))
 	}
-	for _, want := range []string{"-- MCP SERVER a holds a credential as a literal", "-- MCP SERVER b holds a credential as a literal", "-- MCP SERVER d holds a credential as a literal", "ADD MCP SERVER c COMMAND"} {
+	for _, want := range []string{"-- MCP SERVER a holds a credential as a literal", "-- MCP SERVER b holds a credential as a literal", "-- MCP SERVER d holds a credential as a literal", "ADD MCP SERVER c COMMAND", "HEADER 'X-Client' 'sk-learn-1.4.2'", "HEADER 'X-Note' 'Basic authentication is required'"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q:\n%s", want, out)
 		}

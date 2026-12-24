@@ -1956,7 +1956,7 @@ func (p *parser) mcpHeader(m *MCP) *Error {
 	if err != nil {
 		return err
 	}
-	if credential.Begun(v.Text) || credential.Shape(v.Text) != "" {
+	if credential.HeaderValue(v.Text) {
 		return carries
 	}
 	p.quiet = true

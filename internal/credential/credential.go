@@ -154,6 +154,9 @@ var (
 		}
 		return regexp.MustCompile(`^["']?(?:` + strings.Join(starts, "|") + `)`)
 	})
+	authorization = sync.OnceValue(func() *regexp.Regexp {
+		return regexp.MustCompile(`^\s*(?i:bearer|basic)\s+[A-Za-z0-9._~+/=-]{20,}`)
+	})
 )
 
 // Shape names the kind of the first known credential shape in text, ""
@@ -167,6 +170,13 @@ func Shape(text string) string {
 		}
 	}
 	return ""
+}
+
+// HeaderValue reports whether value, a request header's under a plain name,
+// is a credential: it holds a known shape, or it is a scheme and a token of
+// 20 or more characters, whatever they are.
+func HeaderValue(value string) bool {
+	return authorization().MatchString(value) || Shape(value) != ""
 }
 
 // Begun reports whether text starts as a known credential does, however

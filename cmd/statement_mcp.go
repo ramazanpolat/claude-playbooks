@@ -401,9 +401,9 @@ func placeholderRef(v string, refs map[string]string) (string, bool) {
 }
 
 // credentialHeader reports whether a header's literal is a credential, by
-// its name or, as the grammar refuses it, by how its value starts.
+// its name or by its value, as the grammar refuses it.
 func credentialHeader(k, v string) bool {
-	return grammar.CredentialHeader(k) && !credential.Plain(v) || credential.Begun(v) || credential.Shape(v) != ""
+	return grammar.CredentialHeader(k) && !credential.Plain(v) || credential.HeaderValue(v)
 }
 
 // literalMCPValue is a literal as SHOW prints it: a credential-looking key
