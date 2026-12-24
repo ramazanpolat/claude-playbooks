@@ -14,7 +14,8 @@ latest GitHub Release, verifies it against the release's `SHA256SUMS`, and
 installs it to `/usr/local/bin` (or `~/.local/bin` if that's not writable). The
 release's `LICENSE` and `NOTICE` (Apache-2.0) go beside it, to
 `<prefix>/share/doc/cpb` (`~/.local/share/doc/cpb` for `~/.local/bin`). Linux
-and macOS, amd64/arm64 (no native Windows — WSL works).
+and macOS, amd64/arm64 (no native Windows — WSL works). The Linux binaries are
+static, so a system without glibc, such as Alpine, runs them too.
 
 A download it cannot verify is not installed: the release publishes no
 `SHA256SUMS`, the list cannot be fetched or does not name the binary, or the

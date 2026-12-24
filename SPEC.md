@@ -5324,6 +5324,13 @@ refused, native Windows explicitly so in the shim, which names WSL) and `arch`
 from `uname -m` mapped `x86_64`→`amd64`, `aarch64`/`arm64`→`arm64`. The asset is
 fetched from `<download base>/<tag>/<asset>`.
 
+Every asset is built with `CGO_ENABLED=0`, so a Linux one is a static binary and
+needs no glibc (Alpine). The release workflow checks that both Linux assets are
+static and runs the amd64 one before anything is published. Such a binary reads
+`/etc/hosts` and DNS for a host's address, and `/etc/group` for the group name
+shown in a file-store message (a group kept elsewhere is shown by its number);
+other NSS modules, such as LDAP or mDNS, are not asked.
+
 `install.sh` rides out a transient failure on each release download (the
 asset, `SHA256SUMS`, `LICENSE`, `NOTICE`): an HTTP 408, 429 or 5xx, a timeout,
 or a connection refused, reset or cut short (curl exit 7, 18, 28, 35, 52, 55,
