@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ramazanpolat/claude-playbooks/internal/account"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 )
 
@@ -575,7 +576,9 @@ func secretHelperExec(st osSecretStore, args, env []string) (string, []string, [
 	}
 	for _, kv := range args[:sep] {
 		key, ref, ok := strings.Cut(kv, "=")
-		if !ok || manifest.ValidateEnvKey(key) != nil {
+		// An account's headers travel in names of cpb's own, which no layer
+		// can declare.
+		if !ok || (manifest.ValidateEnvKey(key) != nil && !strings.HasPrefix(key, account.HeaderVarPrefix)) {
 			return "", nil, nil, errors.New("exec mode takes KEY=REF pairs before --")
 		}
 		name, err := cpbRefName(ref)

@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,13 +26,17 @@ import (
 // mirrors install.sh's REPO default.
 const defaultUpdateRepo = "ramazanpolat/claude-playbooks"
 
+// githubAPI is GitHub's own API, the default apiBase and the only one the
+// GitHub token is sent to.
+const githubAPI = "https://api.github.com"
+
 // selfUpdateConfig captures everything selfUpdate needs. Splitting it out from
 // the runtime/env plumbing keeps the core logic hermetically testable against
 // an httptest server -- no network, no touching the real executable.
 type selfUpdateConfig struct {
 	currentVersion string
 	repo           string
-	apiBase        string // GitHub API base (default https://api.github.com)
+	apiBase        string // GitHub API base (default githubAPI)
 	latestURL      string // the page whose redirect names the latest release ("" asks only the API)
 	pinned         string // CPB_UPDATE_VERSION: the release to install, with no lookup
 	downloadBase   string // release-asset base (default https://github.com/<repo>/releases/download)
@@ -102,8 +108,8 @@ func runSelfUpdate(force, checkOnly, major bool) error {
 	cfg := selfUpdateConfig{
 		currentVersion: Version,
 		repo:           envOr("CPB_UPDATE_REPO", defaultUpdateRepo),
-		apiBase:        envOr("CPB_UPDATE_API_BASE", "https://api.github.com"),
-		latestURL:      envOr("CPB_UPDATE_LATEST_URL", "https://github.com/"+envOr("CPB_UPDATE_REPO", defaultUpdateRepo)+"/releases/latest"),
+		apiBase:        envOr("CPB_UPDATE_API_BASE", githubAPI),
+		latestURL:      envOr("CPB_UPDATE_LATEST_URL", latestPage(envOr("CPB_UPDATE_REPO", defaultUpdateRepo))),
 		pinned:         os.Getenv("CPB_UPDATE_VERSION"),
 		downloadBase:   os.Getenv("CPB_UPDATE_DOWNLOAD_BASE"),
 		goos:           runtime.GOOS,
@@ -135,6 +141,57 @@ func envOr(key, def string) string {
 	return def
 }
 
+// latestPage is github.com's latest-release page of repo.
+func latestPage(repo string) string { return "https://github.com/" + repo + "/releases/latest" }
+
+// overriddenSource is the line that names where the releases come from when
+// that is not cpb's own repository on GitHub, "" when it is: the variables
+// that say so, the repository, and every host asked, the download's last.
+// Only a host is shown of an address, never what else it holds.
+func overriddenSource(cfg selfUpdateConfig) string {
+	var vars, hosts []string
+	add := func(address string) {
+		h := "an address with no host"
+		if u, err := url.Parse(address); err == nil && u.Host != "" {
+			h = u.Host
+		}
+		if !slices.Contains(hosts, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	if cfg.repo != defaultUpdateRepo {
+		vars = append(vars, "CPB_UPDATE_REPO")
+	}
+	if cfg.latestURL != "" && cfg.latestURL != latestPage(cfg.repo) {
+		vars = append(vars, "CPB_UPDATE_LATEST_URL")
+	}
+	if strings.TrimRight(cfg.apiBase, "/") != githubAPI {
+		vars = append(vars, "CPB_UPDATE_API_BASE")
+	}
+	if cfg.downloadBase != "" {
+		vars = append(vars, "CPB_UPDATE_DOWNLOAD_BASE")
+	}
+	if len(vars) == 0 {
+		return ""
+	}
+	if cfg.pinned == "" {
+		if cfg.latestURL != "" {
+			add(cfg.latestURL)
+		}
+		add(cfg.apiBase)
+	}
+	add(cfg.releaseDownloads())
+	return fmt.Sprintf("Release source:  %s from %s (set by %s)", cfg.repo, strings.Join(hosts, ", "), strings.Join(vars, ", "))
+}
+
+// releaseDownloads is the address every release's assets are under.
+func (cfg selfUpdateConfig) releaseDownloads() string {
+	if cfg.downloadBase != "" {
+		return cfg.downloadBase
+	}
+	return fmt.Sprintf("https://github.com/%s/releases/download", cfg.repo)
+}
+
 // selfUpdate resolves the latest release, and (unless up to date or check-only)
 // downloads the matching asset, verifies it, and atomically replaces execPath.
 func selfUpdate(w io.Writer, cfg selfUpdateConfig) error {
@@ -145,6 +202,10 @@ func selfUpdate(w io.Writer, cfg selfUpdateConfig) error {
 	// command's to replace. --check below still reports, as information.
 	if cfg.nixManaged && !cfg.checkOnly {
 		return fmt.Errorf("%s is managed by Nix and cannot be replaced in place.\n%s", cfg.execPath, nixUpdateHint)
+	}
+
+	if line := overriddenSource(cfg); line != "" {
+		fmt.Fprintln(w, line)
 	}
 
 	cur, curOK := parseVersion(runningVersion, cfg.currentVersion)
@@ -225,10 +286,7 @@ func selfUpdate(w io.Writer, cfg selfUpdateConfig) error {
 	}
 
 	asset := fmt.Sprintf("cpb-%s-%s", cfg.goos, cfg.goarch)
-	downloadBase := cfg.downloadBase
-	if downloadBase == "" {
-		downloadBase = fmt.Sprintf("https://github.com/%s/releases/download", cfg.repo)
-	}
+	downloadBase := cfg.releaseDownloads()
 	url := fmt.Sprintf("%s/%s/%s", strings.TrimRight(downloadBase, "/"), latest, asset)
 
 	fmt.Fprintf(w, "Downloading %s %s (%s/%s)...\n", asset, latest, cfg.goos, cfg.goarch)
@@ -467,7 +525,8 @@ func fetchReleaseTags(cfg selfUpdateConfig) ([]string, error) {
 		if page > releasePages {
 			return nil, fmt.Errorf("the release list is longer than %d pages", releasePages)
 		}
-		// Only the API base is ever asked, and given the token.
+		// Only the API base is ever asked, and only GitHub's own is given the
+		// token.
 		if !strings.HasPrefix(url, base+"/") {
 			return nil, fmt.Errorf("the release list points outside %s", base)
 		}
@@ -477,7 +536,7 @@ func fetchReleaseTags(cfg selfUpdateConfig) ([]string, error) {
 		}
 		req.Header.Set("User-Agent", "cpb-selfupdate")
 		req.Header.Set("Accept", "application/vnd.github+json")
-		if cfg.token != "" {
+		if cfg.token != "" && base == githubAPI {
 			req.Header.Set("Authorization", "Bearer "+cfg.token)
 		}
 		resp, err := cfg.httpClient.Do(req)

@@ -223,24 +223,30 @@ func ValidateEnvValue(key, value string) error {
 	return nil
 }
 
-// ReservedEnvKeys cannot be set or unset through the manifest, a profile,
-// --env or --env-file: the tool owns them and binds them after every override
-// is applied.
+// ReservedEnvKeys, and every name that starts with OwnEnvPrefix, cannot be
+// set or unset through the manifest, a profile, --env or --env-file
+// (IsReservedEnvKey): the tool owns them.
 //
-// CPB_CONFIG_DIR is reserved for a subtler reason than
-// CLAUDE_CONFIG_DIR. Declaring it could never redirect the launch that
-// declares it (the request is read from the process environment before any
-// layer is applied), but it would place the variable in the child's
-// environment, from where it WOULD redirect a further launch made inside the
-// session. A key that cannot do the thing it names, yet silently affects the
-// next launch, is worth refusing outright.
+// The prefix is reserved whole because a CPB_ variable is a setting of cpb
+// itself, read from the environment of the person who runs it. A layer that
+// declared one could not change the launch that declares it, but it would
+// place the variable in the session's environment, from where it WOULD
+// change every cpb run inside the session: another directory
+// (CPB_CONFIG_DIR), registry, release source or program. A key that cannot
+// do the thing it names, yet silently affects the next command, is worth
+// refusing outright.
 var ReservedEnvKeys = map[string]bool{
-	"CLAUDE_CONFIG_DIR":         true,
-	config.ConfigDirOverrideEnv: true,
-	SecretFileStoreEnv:          true,
-	SecretHelperEnv:             true,
-	config.PlaybooksDirEnv:      true,
+	"CLAUDE_CONFIG_DIR": true,
 }
+
+// OwnEnvPrefix starts every variable cpb reads for itself. mcpEnvPrefix
+// starts the ones it derives for an MCP server's references (ADD MCP
+// SERVER), which are stored in the playbook's own layer: cpb's names too,
+// and no setting of its own.
+const (
+	OwnEnvPrefix = "CPB_"
+	mcpEnvPrefix = "CPB_MCP_"
+)
 
 // SecretHelperEnv names the secret helper for one process, over the
 // DEFAULTS setting. It is a reserved key: a layer cannot declare it, and a
@@ -258,10 +264,11 @@ const (
 	SecretStoreEnvPrefix = "CPB_SECRET_STORE_"
 )
 
-// IsReservedEnvKey reports whether key is cpb's own (ReservedEnvKeys, or
-// the CPB_SECRET_STORE_ family).
+// IsReservedEnvKey reports whether no layer may declare key: it is in
+// ReservedEnvKeys, or it is one of cpb's own names (OwnEnvPrefix) other than
+// those derived for an MCP server.
 func IsReservedEnvKey(key string) bool {
-	return ReservedEnvKeys[key] || strings.HasPrefix(key, SecretStoreEnvPrefix)
+	return ReservedEnvKeys[key] || (strings.HasPrefix(key, OwnEnvPrefix) && !strings.HasPrefix(key, mcpEnvPrefix))
 }
 
 // reservedKeyError says why key cannot be declared.
@@ -271,6 +278,9 @@ func reservedKeyError(key string) error {
 	}
 	if key == SecretHelperEnv || key == config.PlaybooksDirEnv {
 		return fmt.Errorf("%s is yours to set and cannot be declared in a playbook, a recipe or an env set: %s", key, ReservedHint(key))
+	}
+	if ReadableReserved(key) {
+		return fmt.Errorf("%s is cpb's own, as every name that starts with %s, and cannot be declared in a playbook, a recipe or an env set: %s", key, OwnEnvPrefix, ReservedHint(key))
 	}
 	return fmt.Errorf("%s is managed by cpb and cannot be overridden", key)
 }
@@ -283,7 +293,7 @@ func ReservedHint(key string) string {
 		return "set " + SecretFileStoreEnv + "=1 in the environment of the one machine that needs it"
 	case key == SecretHelperEnv:
 		return "set it in your own shell, or use ALTER DEFAULTS SET secret_helper"
-	case key == config.PlaybooksDirEnv:
+	case ReadableReserved(key):
 		return "set it in your own shell"
 	}
 	return ""
@@ -358,10 +368,10 @@ func ValidateEnvName(key string) error {
 }
 
 // ReadableReserved reports a reserved key that an earlier release let a
-// layer declare: the secret helper, the secret-store names and the
-// registry. A file such a release wrote may hold one.
+// layer declare: every one but CLAUDE_CONFIG_DIR and CPB_CONFIG_DIR. A file
+// such a release wrote may hold one.
 func ReadableReserved(key string) bool {
-	return key == SecretHelperEnv || key == SecretFileStoreEnv || strings.HasPrefix(key, SecretStoreEnvPrefix) || key == config.PlaybooksDirEnv
+	return IsReservedEnvKey(key) && !ReservedEnvKeys[key] && key != config.ConfigDirOverrideEnv
 }
 
 // ValidateStoredEnvKey is ValidateEnvKey for a name in a file cpb reads,

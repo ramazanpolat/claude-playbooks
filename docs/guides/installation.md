@@ -302,7 +302,12 @@ cpb self-update --force    # reinstall even if already on the newest
   network), it says why and installs nothing. Name the release, which needs no
   lookup: `CPB_UPDATE_VERSION=v4.11.0 cpb self-update` (the tags are on the
   [releases page](https://github.com/ramazanpolat/claude-playbooks/releases));
-  or set `GITHUB_TOKEN` to raise GitHub's rate limit.
+  or set `GITHUB_TOKEN` to raise GitHub's rate limit. It goes only to
+  `api.github.com`.
+- **Another source is named.** With a `CPB_UPDATE_*` variable that points it at
+  another repository or host, the output says which, on a `Release source:`
+  line. Only your own environment can set one: a playbook, a recipe and an env
+  set cannot declare a variable that starts with `CPB_`.
 
 It downloads the release asset for your OS/architecture, verifies it, and
 atomically replaces the running binary (resolving the `cpb` symlink so the real

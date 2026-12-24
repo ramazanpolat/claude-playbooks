@@ -549,7 +549,8 @@ func TestSelfUpdateCheckReportsBoth(t *testing.T) {
 	if err := selfUpdate(&out, cfg); err != nil {
 		t.Fatal(err)
 	}
-	want := "Current version: v4.1.0\nNewest v4 release: v4.3.1\nNewest release:  v5.0.0\n" +
+	want := "Current version: v4.1.0\nRelease source:  ramazanpolat/claude-playbooks from " + strings.TrimPrefix(srv.URL, "http://") + " (set by CPB_UPDATE_API_BASE, CPB_UPDATE_DOWNLOAD_BASE)\n" +
+		"Newest v4 release: v4.3.1\nNewest release:  v5.0.0\n" +
 		"v5.0.0 is available, a new major version: run `cpb self-update --major` (read its release notes first)\n" +
 		"An update is available: v4.1.0 -> v4.3.1\nRun 'cpb self-update' to install it.\n"
 	if out.String() != want || installed(t, exe) != "OLD-BINARY" {

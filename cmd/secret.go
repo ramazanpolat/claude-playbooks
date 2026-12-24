@@ -205,7 +205,9 @@ func checkRefsWith(s helperState, clauses []grammar.Clause) error {
 	}
 	env := withoutKeys(os.Environ(), keys)
 	for _, v := range refs {
-		if err := manifest.ValidateRefKey(v.Key); err != nil {
+		// An account's headers travel in names of cpb's own, which no layer
+		// can declare.
+		if err := manifest.ValidateRefKey(v.Key); err != nil && !strings.HasPrefix(v.Key, account.HeaderVarPrefix) {
 			return err
 		}
 		// A reference play is about to ask the person to store
