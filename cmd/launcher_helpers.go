@@ -210,7 +210,7 @@ func captureManifestRestore(dir string) (func(), error) {
 	return func() {
 		var err error
 		if origExisted {
-			err = os.WriteFile(manifestFile, origBytes, 0o644)
+			err = restoreFile(manifestFile, origBytes)
 		} else {
 			err = os.Remove(manifestFile)
 		}
@@ -218,6 +218,20 @@ func captureManifestRestore(dir string) (func(), error) {
 			fmt.Fprintf(os.Stderr, "Warning: could not restore manifest: %v\n", err)
 		}
 	}, nil
+}
+
+// restoreFile puts data at path through a temporary file and a rename, so a
+// session reading the file never sees a part of it. The file keeps its mode,
+// and a link at path stays: the file it names is replaced.
+func restoreFile(path string, data []byte) error {
+	if dest, err := filepath.EvalSymlinks(path); err == nil {
+		path = dest
+	}
+	perm := os.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
+	}
+	return manifest.WritePrivate(path, data, perm)
 }
 
 // launcherOpsAllowed gates EVERY launcher mutation (create, delete, rename)
