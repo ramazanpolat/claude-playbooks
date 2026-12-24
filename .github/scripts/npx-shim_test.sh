@@ -196,6 +196,39 @@ check "an entry that is not a hash refuses" [ $rc != 0 ]
 check "  naming it" err_has "malformed SHA256SUMS entry for $asset v3.27.0"
 check "  and runs nothing" out_is ""
 
+# A download nothing vouches for is refused and never runs: no SHA256SUMS,
+# the asset not in it, or no tool to check it with.
+# CPB_INSTALL_ALLOW_UNVERIFIED=1, and nothing else, runs it with a warning.
+publish v3.28.0; rm "$store/v3.28.0/SHA256SUMS"
+publish v3.29.0; printf '%s  another-asset\n' "$good" > "$store/v3.29.0/SHA256SUMS"
+publish v3.30.0
+mkdir "$t/notool"
+for c in sh env uname tr mkdir mktemp awk sort grep rm mv chmod cat cut sed head ls dirname basename readlink cp; do
+  p=$(command -v "$c") && ln -s "$p" "$t/notool/$c"
+done
+unvouched() { # unvouched <version> <why> [VAR=value ...]
+  v=$1; why=$2; shift 2
+  run CPB_NPX_VERSION="$v" "$@"
+  check "unverified, $why: refused" [ $rc != 0 ]
+  check "  saying why" err_has "Error: $why"
+  check "  and how to run it anyway" err_has "CPB_INSTALL_ALLOW_UNVERIFIED=1"
+  check "  and runs nothing" out_is ""
+  check "  and keeps nothing" sh -c "! ls -A '$t/cache/$v' 2>/dev/null | grep -q ."
+  run CPB_NPX_VERSION="$v" CPB_INSTALL_ALLOW_UNVERIFIED=0 "$@"
+  check "  refused with the variable at 0" [ $rc != 0 ]
+  run CPB_NPX_VERSION="$v" CPB_INSTALL_ALLOW_UNVERIFIED=1 "$@"
+  check "  run when asked for" out_is "cpb $v --version"
+  check "  with a warning" err_has "Warning: $why"
+}
+unvouched v3.28.0 "the SHA256SUMS of v3.28.0 could not be fetched"
+unvouched v3.29.0 "$asset is not listed in the SHA256SUMS of v3.29.0"
+unvouched v3.30.0 "this machine has neither sha256sum nor shasum" PATH="$t/stub:$t/notool"
+printf '%s  %s\n' "$(printf 'ab%.0s' $(seq 32))" "$asset" > "$store/v3.30.0/SHA256SUMS"
+run CPB_NPX_VERSION=v3.30.0 CPB_INSTALL_ALLOW_UNVERIFIED=1
+check "a mismatch is refused even when unverified is asked for" [ $rc != 0 ]
+check "  as a mismatch" err_has "checksum mismatch for $asset v3.30.0"
+check "  and runs nothing" out_is ""
+
 # Bootstrap mode (the default) installs the fallback and says which.
 n=$((n + 1)); rm -rf "$t/inst"; : > "$t/curl.log"
 set +e

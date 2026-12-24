@@ -173,6 +173,18 @@ set_bin() {
 }
 set_bin
 
+# unverified WHY: nothing vouches for the download. It is refused, unless
+# CPB_INSTALL_ALLOW_UNVERIFIED=1 asks for it anyway, as for install.sh.
+unverified() {
+  if [ "${CPB_INSTALL_ALLOW_UNVERIFIED:-}" = 1 ]; then
+    echo "Warning: $1; using it unverified (CPB_INSTALL_ALLOW_UNVERIFIED=1)" >&2
+    return 0
+  fi
+  echo "Error: $1, so nothing vouches for the download. Nothing was installed." >&2
+  echo "Try again later, or set CPB_INSTALL_ALLOW_UNVERIFIED=1 to use it unverified." >&2
+  exit 1
+}
+
 # Download $TAG's binary to $BIN, verified. Returns 4 when the release has
 # no such asset (HTTP 404), 1 on any other failure. Called from `||`, where
 # set -e does not apply, so every step checks its own result.
@@ -193,12 +205,12 @@ download() {
 
   # Verify against the release's SHA256SUMS. As install.sh does,
   # a genuine mismatch, conflicting hashes for the asset, or an entry for it
-  # that is not a hash, aborts; the unverifiable cases (no sums published,
-  # the asset not listed, no sha256 tool) warn and continue — the
-  # sums travel over the same channel as the binary, so they guard against
-  # corruption and truncation, not a compromised host.
-  SUMS=$(curl -fsSL "${DOWNLOAD_BASE_URL}/${TAG}/SHA256SUMS" 2>/dev/null || true)
-  if [ -n "$SUMS" ]; then
+  # that is not a hash, aborts; the unverifiable cases (no sums published or
+  # readable, the asset not listed, no sha256 tool) abort too, unless
+  # CPB_INSTALL_ALLOW_UNVERIFIED=1. The sums travel over the same channel as
+  # the binary, so they guard against corruption and truncation, not a
+  # compromised host.
+  if SUMS=$(curl -fsSL "${DOWNLOAD_BASE_URL}/${TAG}/SHA256SUMS" 2>/dev/null); then
     # Lowercased: sums files may carry uppercase hex, the tools emit lower.
     # sha256sum text mode writes "hash  name"; --binary mode "hash *name".
     lines=$(printf '%s\n' "$SUMS" | awk -v a="$ASSET" '$2==a || $2=="*"a {print $1}' | tr 'A-F' 'a-f')
@@ -211,7 +223,7 @@ download() {
       got=""
     fi
     if [ -z "$want" ]; then
-      echo "Warning: ${ASSET} not listed in SHA256SUMS; skipping checksum verification" >&2
+      unverified "${ASSET} is not listed in the SHA256SUMS of ${TAG}"
     elif printf '%s\n' "$want" | grep -qvE '^[0-9a-f]{64}$'; then
       # An entry for this asset that is not a hash cannot vouch for it.
       echo "Error: malformed SHA256SUMS entry for ${ASSET} ${TAG}; refusing a binary that cannot be verified" >&2
@@ -222,7 +234,7 @@ download() {
       echo "Error: checksum mismatch for ${ASSET} ${TAG}: SHA256SUMS lists conflicting hashes for it" >&2
       exit 1
     elif [ -z "$got" ]; then
-      echo "Warning: no sha256 tool found; skipping checksum verification" >&2
+      unverified "this machine has neither sha256sum nor shasum"
     elif [ "$want" != "$got" ]; then
       echo "Error: checksum mismatch for ${ASSET} ${TAG}" >&2
       echo "  expected: $want" >&2
@@ -232,7 +244,7 @@ download() {
       echo "Checksum verified (sha256)." >&2
     fi
   else
-    echo "Warning: no SHA256SUMS published for ${TAG}; skipping checksum verification" >&2
+    unverified "the SHA256SUMS of ${TAG} could not be fetched"
   fi
 
   chmod +x "$TMP_FILE" || return 1

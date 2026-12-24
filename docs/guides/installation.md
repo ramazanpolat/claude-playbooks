@@ -232,8 +232,8 @@ with `npm config delete allow-git`. Remote-tarball URLs are blocked the same way
 so there is no URL form that works without this opt-in.
 
 The first run bootstraps a normal install: it downloads the release binary,
-verifies it against the release's `SHA256SUMS` (a mismatch is refused; a release
-without the list is installed with a warning),
+verifies it against the release's `SHA256SUMS` (a mismatch is refused, and so is
+a download the list does not vouch for),
 installs `cpb` to `~/.local/bin` only (never `/usr/local/bin`, no sudo), and says
 what it did. After that the tool is a plain install — `cpb` and every playbook
 launcher work directly, and later npx
@@ -248,6 +248,7 @@ Knobs, for the cases where you do not want that:
 | `CPB_NPX_VERSION=v4.0.0` | Fetch a specific release. With `CPB_NPX_BOOTSTRAP=0` it tests a pinned version beside an installed one |
 | `CPB_NPX_CACHE=<dir>` | Override the ephemeral-mode cache dir |
 | `CPB_NPX_INSTALL_DIR=<dir>` | Override the bootstrap install dir |
+| `CPB_INSTALL_ALLOW_UNVERIFIED=1` | Use a download that no checksum vouches for, with a warning, instead of refusing it |
 
 By default the shim fetches the release matching the package's own version,
 or the latest GitHub release when the package has none (`0.0.0`).

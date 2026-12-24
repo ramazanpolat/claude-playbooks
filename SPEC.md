@@ -5343,7 +5343,7 @@ latest-release lookup is asked once and never retried, so a rate limit (403,
 
 ### Checksum policy
 
-Shared by `install.sh`, `cpb self-update` and the npx shim, which differ only in the last point. After downloading the asset to
+Shared by `install.sh`, `cpb self-update` and the npx shim, which differ only in the last two points. After downloading the asset to
 a temporary file, the release's `SHA256SUMS` is fetched from the same base URL
 and the asset's line located by name (`hash  name` and `hash *name` both parsed,
 comparison lowercased since sums files may carry uppercase hex).
@@ -5356,18 +5356,16 @@ comparison lowercased since sums files may carry uppercase hex).
   mode) verifies as one entry.
 - **An entry for the asset that is not a hash aborts**: it names the asset and
   cannot vouch for it, so the binary is refused, never installed unverified.
-- **A download nothing vouches for is refused** by `install.sh` and
-  `cpb self-update`: no `SHA256SUMS` published for the tag, one that cannot be
-  fetched or read (for `self-update` also one over 64 KiB), the asset not listed
-  in it, or, for `install.sh`, no `sha256sum` or `shasum` on the machine. The
-  message says which, that nothing was installed, and how to install it anyway:
-  `cpb self-update --allow-unverified`, or `CPB_INSTALL_ALLOW_UNVERIFIED=1` for
-  `install.sh` (exactly `1`). Asked for that way, it is installed with a
+- **A download nothing vouches for is refused**: no `SHA256SUMS` published for
+  the tag, one that cannot be fetched or read (for `self-update` also one over
+  64 KiB), the asset not listed in it, or, for the two scripts, no `sha256sum`
+  or `shasum` on the machine. The message says which, that nothing was
+  installed, and how to install it anyway: `cpb self-update --allow-unverified`,
+  or `CPB_INSTALL_ALLOW_UNVERIFIED=1` for `install.sh` and the shim (exactly `1`). Asked for that way, it is installed with a
   warning. Neither overrides the three refusals above, and `self-update --force`
   is not that request: it only reinstalls the version already running.
-- **Two cases warn and continue**: a `CPB_INSTALL_URL`, which names an asset of
-  no release, so there is no list to ask; and the npx shim, for any download
-  nothing vouches for.
+- **One case warns and continues**: `install.sh` with a `CPB_INSTALL_URL`, which
+  names an asset of no release, so there is no list to ask.
 
 The two refusals differ on purpose: the sums travel
 over the same channel as the binary, so they establish that what arrived is what
@@ -5494,7 +5492,7 @@ Read by the two shell scripts only; the Go binary reads none of them.
 | `CPB_INSTALL_DIR` | `install.sh` | Install directory, overriding the writability probe |
 | `CPB_INSTALL_DEFAULT_DIR` | `install.sh` | The directory that probe tests. Default `/usr/local/bin` |
 | `CPB_INSTALL_URL` | `install.sh` | Exact asset URL; suppresses checksum verification with a warning |
-| `CPB_INSTALL_ALLOW_UNVERIFIED=1` | `install.sh` | Install a download that no checksum vouches for, with a warning, instead of refusing it (*Checksum policy*) |
+| `CPB_INSTALL_ALLOW_UNVERIFIED=1` | both | Install a download that no checksum vouches for, with a warning, instead of refusing it (*Checksum policy*) |
 | `CPB_INSTALL_LATEST_URL` | `install.sh` | The page whose redirect names the latest release. Default `https://github.com/<repo>/releases/latest` |
 | `CPB_INSTALL_API_BASE` | both | Where the latest release is looked up through the API (for `install.sh`, when the redirect names none). Default `https://api.github.com` |
 | `CPB_INSTALL_REPO`, `CPB_INSTALL_ASSET_PREFIX`, `CPB_INSTALL_DOWNLOAD_BASE` | both | Redirect at another repository, asset name (default `cpb`), or asset host |
