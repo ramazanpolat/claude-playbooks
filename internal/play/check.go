@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ramazanpolat/claude-playbooks/internal/account"
+	"github.com/ramazanpolat/claude-playbooks/internal/credential"
 	"github.com/ramazanpolat/claude-playbooks/internal/grammar"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 )
@@ -275,7 +276,9 @@ var (
 func (r *Result) setVar(line int, v grammar.Var) {
 	key, clause := v.Key, "SET VAR "+v.Key
 	switch {
-	case manifest.LooksLikeSecretKey(key) && !manifest.PlainSetting(v.Value):
+	case !credential.Key(key) && credential.Shape(v.Value) != "":
+		r.refuse(line, clause, "its value looks like a credential, and a shared recipe carries no secret, even AS PLAINTEXT: use a reference, FROM '<ref>'")
+	case credential.Literal(key, v.Value):
 		// The grammar's own rule: a value that cannot be a secret (empty,
 		// an integer, true/false) passes, so MAX_THINKING_TOKENS=8000 does.
 		r.refuse(line, clause, "a shared recipe carries no secret, even AS PLAINTEXT: use a reference, FROM '<ref>'")

@@ -193,8 +193,8 @@ func propertyDefault(name, key string) (string, bool) {
 }
 
 // propertyReader reads a playbook's properties as the run sees them:
-// settings.json as earlier statements of a dry run left it, the login and
-// the sandbox switch likewise, the rest from disk. ok is false for a key
+// settings.json as earlier statements of a dry run left it, the login, the
+// sandbox, failover and label_vars likewise. ok is false for a key
 // with no value.
 func (r *stmtRun) propertyReader(name string, pb *playbook.Playbook) (func(key string) (string, bool), error) {
 	var m *manifest.Manifest
@@ -237,13 +237,10 @@ func (r *stmtRun) propertyReader(name string, pb *playbook.Playbook) (func(key s
 			}
 			return grammar.PlaybookPropertyDefault("model_picker_defaults"), true
 		case "failover":
-			if m != nil && m.Failover != "" {
-				return m.Failover, true
-			}
-			return failoverInherited, true
+			return r.failover(name, m), true
 		case "label_vars":
-			if m != nil && len(m.LabelVars) > 0 {
-				return strings.Join(m.LabelVars, ", "), true
+			if names := r.labelVars(name, m); len(names) > 0 {
+				return strings.Join(names, ", "), true
 			}
 			return "", false
 		}

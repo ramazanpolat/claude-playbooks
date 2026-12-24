@@ -13,6 +13,7 @@ import (
 	"github.com/ramazanpolat/claude-playbooks/internal/account"
 	"github.com/ramazanpolat/claude-playbooks/internal/auth"
 	"github.com/ramazanpolat/claude-playbooks/internal/config"
+	"github.com/ramazanpolat/claude-playbooks/internal/credential"
 	"github.com/ramazanpolat/claude-playbooks/internal/envset"
 	"github.com/ramazanpolat/claude-playbooks/internal/grammar"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
@@ -757,10 +758,7 @@ func playbookStatement(r *stmtRun, st *grammar.Stmt) error {
 		}
 	}
 	// failover (SPEC.md, "Account failover"), in the same manifest write.
-	wasFailover := m.Failover
-	if wasFailover == "" {
-		wasFailover = failoverInherited
-	}
+	wasFailover := r.failover(st.Name, m)
 	nowFailover := wasFailover
 	if v, ok := grammar.PropertyValue(st.Clauses, "failover"); ok {
 		nowFailover = v
@@ -774,7 +772,7 @@ func playbookStatement(r *stmtRun, st *grammar.Stmt) error {
 		lines = append(lines, "failover  "+nowFailover+failoverMeaning(nowFailover))
 	}
 	// label_vars (SPEC.md, "Session labels"), in the same manifest write.
-	beforeLabelVars := append([]string(nil), m.LabelVars...)
+	beforeLabelVars := r.labelVars(st.Name, m)
 	nowLabelVars, named, err := labelVarsAfter(beforeLabelVars, st.Clauses)
 	if err != nil {
 		return fmt.Errorf("PLAYBOOK %s: %w", st.Name, err)
@@ -847,6 +845,12 @@ func playbookStatement(r *stmtRun, st *grammar.Stmt) error {
 		}
 		if pickerDefaultsChange && r.dry != nil {
 			r.dry.pickerExcluded[st.Name] = nowExcluded
+		}
+		if failoverChange && r.dry != nil {
+			r.dry.failover[st.Name] = nowFailover
+		}
+		if labelVarsChange && r.dry != nil {
+			r.dry.labelVars[st.Name] = slices.Clone(nowLabelVars)
 		}
 		if nowSandboxed := sandbox != nil && sandbox.Always; nowSandboxed != wasSandboxed && r.dry != nil {
 			r.dry.sandboxed[st.Name] = nowSandboxed
@@ -1082,7 +1086,7 @@ func applyVarClauses(set, refs *map[string]string, block *[]string, desc *string
 				delete(*refs, v.Key)
 				(*set)[v.Key] = v.Value
 				line := "set       " + v.Key
-				if c.Plaintext && manifest.LooksLikeSecretKey(v.Key) {
+				if c.Plaintext && (credential.Key(v.Key) || credential.Shape(v.Value) != "") {
 					line += " (plaintext)"
 				}
 				lines = append(lines, line)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ramazanpolat/claude-playbooks/internal/account"
 	"github.com/ramazanpolat/claude-playbooks/internal/config"
+	"github.com/ramazanpolat/claude-playbooks/internal/credential"
 	"github.com/ramazanpolat/claude-playbooks/internal/envset"
 	"github.com/ramazanpolat/claude-playbooks/internal/grammar"
 	"github.com/ramazanpolat/claude-playbooks/internal/launcher"
@@ -121,9 +122,11 @@ func showCreate(st *grammar.Stmt) error {
 }
 
 // withheldLiteral reports whether a literal must not go into a playbook file:
-// the same test SHOW uses to redact it.
+// the same test SHOW uses to redact it. The key names a credential and the
+// value is no plain setting, the value has a credential's shape, or it is a
+// URL carrying a password.
 func withheldLiteral(key, value string) bool {
-	return (manifest.LooksLikeSecretKey(key) && !manifest.PlainSetting(value)) || redactURLCredentials(value) != value
+	return credential.Literal(key, value) || redactURLCredentials(value) != value
 }
 
 // varClauses turns one layer into SET, SET … FROM and BLOCK clauses, and
