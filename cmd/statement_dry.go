@@ -134,9 +134,9 @@ func (r *stmtRun) recordPlaybook(name string, exists bool) {
 		return
 	}
 	r.dry.playbooks[name] = exists
-	// A new playbook has neither, whatever one of its name on disk has; a
-	// renamed one gets its own back in renamePlaybook.
-	r.dry.failover[name], r.dry.labelVars[name] = failoverInherited, nil
+	// A new playbook has none of these, whatever one of its name on disk
+	// has; a renamed one gets its own back in renamePlaybook.
+	r.dry.failover[name], r.dry.labelVars[name], r.dry.pickerExcluded[name] = failoverInherited, nil, false
 	if !exists {
 		delete(r.dry.pbEnvs, name)
 		delete(r.dry.worlds, name)
@@ -150,6 +150,7 @@ func (r *stmtRun) recordPlaybook(name string, exists bool) {
 		delete(r.dry.sandboxed, name)
 		delete(r.dry.failover, name)
 		delete(r.dry.labelVars, name)
+		delete(r.dry.pickerExcluded, name)
 		delete(r.dry.launchers, name)
 	}
 }
@@ -174,9 +175,11 @@ func (r *stmtRun) renamePlaybook(from, to, cfg string) {
 	sbk, sbkok := r.dry.sandboxes[from]
 	fo, fook := r.dry.failover[from]
 	lv, lvok := r.dry.labelVars[from]
-	// A playbook on disk carries its login setting, failover and label_vars
-	// under its new name: the directory it keeps says what they are.
-	if cfg != "" && !(isook && sbxok && fook && lvok) {
+	pe, peok := r.dry.pickerExcluded[from]
+	// A playbook on disk carries its login setting, sandbox, failover,
+	// label_vars and model_picker_defaults under its new name: the directory
+	// it keeps says what they are.
+	if cfg != "" && !(isook && sbxok && sbkok && fook && lvok && peok) {
 		if m, _ := manifest.Nearest(cfg); m != nil {
 			if !isook {
 				iso, isook = m.IsolatedLogin, true
@@ -184,11 +187,17 @@ func (r *stmtRun) renamePlaybook(from, to, cfg string) {
 			if !sbxok {
 				sbx, sbxok = m.Sandbox != nil && m.Sandbox.Always, true
 			}
+			if !sbkok {
+				sbk, sbkok = cloneSandbox(m.Sandbox), true
+			}
 			if !fook {
 				fo, fook = r.failover(from, m), true
 			}
 			if !lvok {
 				lv, lvok = m.LabelVars, true
+			}
+			if !peok {
+				pe, peok = m.ExcludesModelPickerDefaults(), true
 			}
 		}
 	}
@@ -223,6 +232,9 @@ func (r *stmtRun) renamePlaybook(from, to, cfg string) {
 	}
 	if lvok {
 		r.dry.labelVars[to] = lv
+	}
+	if peok {
+		r.dry.pickerExcluded[to] = pe
 	}
 	if aok {
 		r.dry.settings[to] = a
