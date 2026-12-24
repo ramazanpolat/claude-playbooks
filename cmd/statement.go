@@ -757,10 +757,7 @@ func playbookStatement(r *stmtRun, st *grammar.Stmt) error {
 		}
 	}
 	// failover (SPEC.md, "Account failover"), in the same manifest write.
-	wasFailover := m.Failover
-	if wasFailover == "" {
-		wasFailover = failoverInherited
-	}
+	wasFailover := r.failover(st.Name, m)
 	nowFailover := wasFailover
 	if v, ok := grammar.PropertyValue(st.Clauses, "failover"); ok {
 		nowFailover = v
@@ -774,7 +771,7 @@ func playbookStatement(r *stmtRun, st *grammar.Stmt) error {
 		lines = append(lines, "failover  "+nowFailover+failoverMeaning(nowFailover))
 	}
 	// label_vars (SPEC.md, "Session labels"), in the same manifest write.
-	beforeLabelVars := append([]string(nil), m.LabelVars...)
+	beforeLabelVars := r.labelVars(st.Name, m)
 	nowLabelVars, named, err := labelVarsAfter(beforeLabelVars, st.Clauses)
 	if err != nil {
 		return fmt.Errorf("PLAYBOOK %s: %w", st.Name, err)
@@ -847,6 +844,12 @@ func playbookStatement(r *stmtRun, st *grammar.Stmt) error {
 		}
 		if pickerDefaultsChange && r.dry != nil {
 			r.dry.pickerExcluded[st.Name] = nowExcluded
+		}
+		if failoverChange && r.dry != nil {
+			r.dry.failover[st.Name] = nowFailover
+		}
+		if labelVarsChange && r.dry != nil {
+			r.dry.labelVars[st.Name] = slices.Clone(nowLabelVars)
 		}
 		if nowSandboxed := sandbox != nil && sandbox.Always; nowSandboxed != wasSandboxed && r.dry != nil {
 			r.dry.sandboxed[st.Name] = nowSandboxed

@@ -58,6 +58,10 @@ type dryState struct {
 	// pickerExcluded, per playbook: model_picker_defaults = 'excluded' as
 	// earlier statements would leave it.
 	pickerExcluded map[string]bool
+	// failover and labelVars, per playbook: the two properties as earlier
+	// statements would leave them; absent: as on disk.
+	failover  map[string]string
+	labelVars map[string][]string
 	// sandboxes, per playbook: the [sandbox] block earlier statements would
 	// leave (nil: none); absent: as on disk.
 	sandboxes map[string]*manifest.Sandbox
@@ -84,6 +88,8 @@ func newDryState() *dryState {
 		isolated:       map[string]bool{},
 		sandboxed:      map[string]bool{},
 		pickerExcluded: map[string]bool{},
+		failover:       map[string]string{},
+		labelVars:      map[string][]string{},
 		launchers:      map[string]string{},
 	}
 }
@@ -128,6 +134,9 @@ func (r *stmtRun) recordPlaybook(name string, exists bool) {
 		return
 	}
 	r.dry.playbooks[name] = exists
+	// A new playbook has neither, whatever one of its name on disk has; a
+	// renamed one gets its own back in renamePlaybook.
+	r.dry.failover[name], r.dry.labelVars[name] = failoverInherited, nil
 	if !exists {
 		delete(r.dry.pbEnvs, name)
 		delete(r.dry.worlds, name)
@@ -139,6 +148,8 @@ func (r *stmtRun) recordPlaybook(name string, exists bool) {
 		delete(r.dry.skillKnown, name)
 		delete(r.dry.isolated, name)
 		delete(r.dry.sandboxed, name)
+		delete(r.dry.failover, name)
+		delete(r.dry.labelVars, name)
 		delete(r.dry.launchers, name)
 	}
 }
@@ -161,15 +172,23 @@ func (r *stmtRun) renamePlaybook(from, to, cfg string) {
 	iso, isook := r.dry.isolated[from]
 	sbx, sbxok := r.dry.sandboxed[from]
 	sbk, sbkok := r.dry.sandboxes[from]
-	// A playbook on disk carries its login setting under its new name: the
-	// directory it keeps says what it is.
-	if cfg != "" && !(isook && sbxok) {
+	fo, fook := r.dry.failover[from]
+	lv, lvok := r.dry.labelVars[from]
+	// A playbook on disk carries its login setting, failover and label_vars
+	// under its new name: the directory it keeps says what they are.
+	if cfg != "" && !(isook && sbxok && fook && lvok) {
 		if m, _ := manifest.Nearest(cfg); m != nil {
 			if !isook {
 				iso, isook = m.IsolatedLogin, true
 			}
 			if !sbxok {
 				sbx, sbxok = m.Sandbox != nil && m.Sandbox.Always, true
+			}
+			if !fook {
+				fo, fook = r.failover(from, m), true
+			}
+			if !lvok {
+				lv, lvok = m.LabelVars, true
 			}
 		}
 	}
@@ -199,12 +218,44 @@ func (r *stmtRun) renamePlaybook(from, to, cfg string) {
 	if sbkok {
 		r.dry.sandboxes[to] = sbk
 	}
+	if fook {
+		r.dry.failover[to] = fo
+	}
+	if lvok {
+		r.dry.labelVars[to] = lv
+	}
 	if aok {
 		r.dry.settings[to] = a
 	}
 	if cfg != "" {
 		r.dry.configDirs[to] = cfg
 	}
+}
+
+// failover is a playbook's failover property as the run sees it.
+func (r *stmtRun) failover(name string, m *manifest.Manifest) string {
+	if r.dry != nil {
+		if v, ok := r.dry.failover[name]; ok {
+			return v
+		}
+	}
+	if m == nil || m.Failover == "" {
+		return failoverInherited
+	}
+	return m.Failover
+}
+
+// labelVars is a playbook's label_vars list as the run sees it.
+func (r *stmtRun) labelVars(name string, m *manifest.Manifest) []string {
+	if r.dry != nil {
+		if v, ok := r.dry.labelVars[name]; ok {
+			return slices.Clone(v)
+		}
+	}
+	if m == nil {
+		return nil
+	}
+	return slices.Clone(m.LabelVars)
 }
 
 // configDir is where a playbook's settings live as the run sees it: its

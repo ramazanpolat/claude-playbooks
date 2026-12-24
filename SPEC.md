@@ -3462,7 +3462,7 @@ File rules:
 
 `--dry-run` does step 1 and reports what step 2 would do, judging each
 statement against the files as they are plus what earlier statements, in
-any of the files, would have created.
+any of the files, would have created, set, renamed or dropped.
 The dry run refuses what the run would refuse about names: a `RENAME TO`
 onto an existing playbook, a launcher another playbook answers to, and a
 launcher that cannot be created (see *Launchers*). Names are judged against
