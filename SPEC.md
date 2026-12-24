@@ -4977,6 +4977,7 @@ cpb self-update            # the newest release of this major version
 cpb self-update --check    # report the newest of this major and the newest overall; install nothing
 cpb self-update --major    # allow a new major version (read its release notes first)
 cpb self-update --force    # reinstall even if already on the newest
+cpb self-update --allow-unverified  # install it even when no checksum vouches for it
 ```
 
 **Which release.** With `CPB_UPDATE_VERSION=<tag>` set, that release, and nothing is looked up (it must be a release tag; `--major` for another major; never a downgrade). Otherwise it asks as little as it can:
@@ -4990,7 +4991,7 @@ cpb self-update --force    # reinstall even if already on the newest
 - **A build that is not a release** (version `dev`) has no major version. It refuses without `--major`, saying so; `--check` says so and installs nothing.
 - **Fails closed:** if the list is needed and cannot be fetched or read (a rate limit, the network, malformed JSON, a `next` link outside the API base, more than 10 pages), it says why, exits non-zero and installs nothing. The message names each cause (the API's 403 or 429 as a rate limit, `unauthenticated requests share your IP`), the releases page, and the line that needs no lookup, `CPB_UPDATE_VERSION=<tag> cpb self-update`; when Latest is a new major it also names `cpb self-update --major` for it.
 
-It then downloads the asset for the running OS/architecture (`cpb-<goos>-<goarch>`), checks it against the release's `SHA256SUMS`, verifies it by running `--version` against the downloaded file, and atomically replaces the current executable (it stages a temp file in the executable's own directory and `rename`s it into place, so the swap is atomic and never a partial write). Symlinks are resolved first, so a `cpb` reached through a link (a package manager's, say) updates the real binary and leaves the link intact.
+It then downloads the asset for the running OS/architecture (`cpb-<goos>-<goarch>`), checks it against the release's `SHA256SUMS` (nothing is installed when that list cannot be had or does not list it, unless `--allow-unverified` is given: *Checksum policy*), verifies it by running `--version` against the downloaded file, and atomically replaces the current executable (it stages a temp file in the executable's own directory and `rename`s it into place, so the swap is atomic and never a partial write). Symlinks are resolved first, so a `cpb` reached through a link (a package manager's, say) updates the real binary and leaves the link intact.
 
 ```
 Current version: v4.1.0
@@ -5335,7 +5336,7 @@ latest-release lookup is asked once and never retried, so a rate limit (403,
 
 ### Checksum policy
 
-Shared verbatim by `install.sh` and the npx shim, and kept by `cpb self-update`. After downloading the asset to
+Shared by `install.sh`, `cpb self-update` and the npx shim, which differ only in the last point. After downloading the asset to
 a temporary file, the release's `SHA256SUMS` is fetched from the same base URL
 and the asset's line located by name (`hash  name` and `hash *name` both parsed,
 comparison lowercased since sums files may carry uppercase hex).
@@ -5348,17 +5349,26 @@ comparison lowercased since sums files may carry uppercase hex).
   mode) verifies as one entry.
 - **An entry for the asset that is not a hash aborts**: it names the asset and
   cannot vouch for it, so the binary is refused, never installed unverified.
-- **The unverifiable cases warn and continue**: no `SHA256SUMS` published for
-  the tag, the asset not listed in it, no `sha256sum` or `shasum` on the
-  machine, and — for `install.sh` — a `CPB_INSTALL_URL` override in use.
+- **A download nothing vouches for is refused** by `install.sh` and
+  `cpb self-update`: no `SHA256SUMS` published for the tag, one that cannot be
+  fetched or read (for `self-update` also one over 64 KiB), the asset not listed
+  in it, or, for `install.sh`, no `sha256sum` or `shasum` on the machine. The
+  message says which, that nothing was installed, and how to install it anyway:
+  `cpb self-update --allow-unverified`, or `CPB_INSTALL_ALLOW_UNVERIFIED=1` for
+  `install.sh` (exactly `1`). Asked for that way, it is installed with a
+  warning. Neither overrides the three refusals above, and `self-update --force`
+  is not that request: it only reinstalls the version already running.
+- **Two cases warn and continue**: a `CPB_INSTALL_URL`, which names an asset of
+  no release, so there is no list to ask; and the npx shim, for any download
+  nothing vouches for.
 
-The asymmetry is deliberate and is the policy's whole content: the sums travel
+The two refusals differ on purpose: the sums travel
 over the same channel as the binary, so they establish that what arrived is what
 was published, not that the publisher is honest. They guard against corruption
 and truncation, not a compromised host. A sums file that does not mention the
-asset says nothing about it and is unverifiable; an entry that does mention it
-but is not a single well-formed hash is evidence against the binary, and
-refuses it. A truncated download of the sums file never reaches this check: it
+asset says nothing about it, which the person installing may accept; an entry
+that does mention it but is not a single well-formed hash is evidence against
+the binary, and no switch accepts it. A truncated download of the sums file never reaches this check: it
 fails as a download, and is retried from an empty file.
 
 The download is written to a `mktemp` file inside the destination directory (the
@@ -5477,6 +5487,7 @@ Read by the two shell scripts only; the Go binary reads none of them.
 | `CPB_INSTALL_DIR` | `install.sh` | Install directory, overriding the writability probe |
 | `CPB_INSTALL_DEFAULT_DIR` | `install.sh` | The directory that probe tests. Default `/usr/local/bin` |
 | `CPB_INSTALL_URL` | `install.sh` | Exact asset URL; suppresses checksum verification with a warning |
+| `CPB_INSTALL_ALLOW_UNVERIFIED=1` | `install.sh` | Install a download that no checksum vouches for, with a warning, instead of refusing it (*Checksum policy*) |
 | `CPB_INSTALL_LATEST_URL` | `install.sh` | The page whose redirect names the latest release. Default `https://github.com/<repo>/releases/latest` |
 | `CPB_INSTALL_API_BASE` | both | Where the latest release is looked up through the API (for `install.sh`, when the redirect names none). Default `https://api.github.com` |
 | `CPB_INSTALL_REPO`, `CPB_INSTALL_ASSET_PREFIX`, `CPB_INSTALL_DOWNLOAD_BASE` | both | Redirect at another repository, asset name (default `cpb`), or asset host |

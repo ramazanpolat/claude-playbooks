@@ -191,7 +191,7 @@ download() {
     *) echo "Error: could not download ${ASSET} ${TAG} (${code:-no response})" >&2; return 1 ;;
   esac
 
-  # Verify against the release's SHA256SUMS. Same policy as install.sh:
+  # Verify against the release's SHA256SUMS. As install.sh does,
   # a genuine mismatch, conflicting hashes for the asset, or an entry for it
   # that is not a hash, aborts; the unverifiable cases (no sums published,
   # the asset not listed, no sha256 tool) warn and continue — the

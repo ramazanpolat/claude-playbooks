@@ -48,6 +48,7 @@ type selfUpdateConfig struct {
 	force          bool
 	checkOnly      bool
 	major          bool // --major: the newest release may be of a higher major version
+	unverified     bool // --allow-unverified: install a download no checksum vouches for
 	verifyExec     bool // exec the downloaded binary with --version before swapping it in
 	nixManaged     bool // execPath lives in the Nix store (devbox, nix profile): never replace it
 }
@@ -66,6 +67,7 @@ var (
 	selfUpdateCheck bool
 	selfUpdateForce bool
 	selfUpdateMajor bool
+	selfUpdateUnver bool
 )
 
 var selfUpdateCmd = &cobra.Command{
@@ -77,13 +79,17 @@ A new major version is never installed on its own: self-update says it is
 available and stays put. --major installs it; read its release notes first.
 Pre-releases are never installed.
 
+The download is checked against the release's SHA256SUMS. When that list
+cannot be had, or does not list it, nothing is installed; --allow-unverified
+installs it anyway. A checksum that does not match is always refused.
+
 The newest release is read from github.com's latest-release redirect, which
 GitHub's API rate limit does not touch; the API is asked only when that is not
 enough. CPB_UPDATE_VERSION=<tag> names the release and looks nothing up, for a
 network where both fail.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runSelfUpdate(selfUpdateForce, selfUpdateCheck, selfUpdateMajor)
+		return runSelfUpdate(selfUpdateForce, selfUpdateCheck, selfUpdateMajor, selfUpdateUnver)
 	},
 }
 
@@ -91,10 +97,11 @@ func init() {
 	selfUpdateCmd.Flags().BoolVar(&selfUpdateCheck, "check", false, "report the newest release of this major version and the newest overall, without installing")
 	selfUpdateCmd.Flags().BoolVarP(&selfUpdateForce, "force", "f", false, "reinstall even if already on the newest release")
 	selfUpdateCmd.Flags().BoolVar(&selfUpdateMajor, "major", false, "allow an update to a new major version (read its release notes first)")
+	selfUpdateCmd.Flags().BoolVar(&selfUpdateUnver, "allow-unverified", false, "install the release even when its SHA256SUMS cannot be had or does not list it (a mismatch is still refused)")
 }
 
 // runSelfUpdate is `cpb self-update`.
-func runSelfUpdate(force, checkOnly, major bool) error {
+func runSelfUpdate(force, checkOnly, major, unverified bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("cannot locate the running executable: %w", err)
@@ -120,6 +127,7 @@ func runSelfUpdate(force, checkOnly, major bool) error {
 		force:          force,
 		checkOnly:      checkOnly,
 		major:          major,
+		unverified:     unverified,
 		verifyExec:     true,
 		// Judged on the RESOLVED path: under devbox, argv[0] is the profile's
 		// stable symlink (.devbox/nix/profile/default/bin/...), not the store.
@@ -597,40 +605,45 @@ var hexDigest = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 // verifyChecksum fetches the release's SHA256SUMS and compares the staged
 // download's digest. Policy mirrors install.sh: a genuine mismatch,
 // conflicting hashes for the asset, or an entry for it that is not a hash,
-// aborts; the unverifiable cases (no sums published, the asset not listed)
-// warn and continue — the sums travel over the same channel
-// as the binary, so they guard against corruption and truncation, not a
-// compromised host.
+// aborts; the unverifiable cases (no sums published or readable, the asset
+// not listed) abort too, unless --allow-unverified installs it with a
+// warning. The sums travel over the same channel as the binary, so they
+// guard against corruption and truncation, not a compromised host.
 func verifyChecksum(w io.Writer, cfg selfUpdateConfig, downloadBase, latest, asset, path string) error {
+	unverified := func(why string) error {
+		if cfg.unverified {
+			fmt.Fprintf(w, "Warning: %s; installing it unverified (--allow-unverified)\n", why)
+			return nil
+		}
+		return fmt.Errorf("%s, so nothing vouches for the download. Try again later, or install it unverified with `cpb self-update --allow-unverified`", why)
+	}
 	url := fmt.Sprintf("%s/%s/SHA256SUMS", strings.TrimRight(downloadBase, "/"), latest)
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		fmt.Fprintf(w, "Warning: no SHA256SUMS for %s; skipping checksum verification\n", latest)
-		return nil
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s could not be fetched (%v)", latest, err))
 	}
 	req.Header.Set("User-Agent", "cpb-selfupdate")
 	resp, err := cfg.httpClient.Do(req)
 	if err != nil {
-		fmt.Fprintf(w, "Warning: no SHA256SUMS for %s; skipping checksum verification\n", latest)
-		return nil
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s could not be fetched (%v)", latest, err))
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return unverified(fmt.Sprintf("%s publishes no SHA256SUMS", latest))
+	}
 	if resp.StatusCode != http.StatusOK {
-		fmt.Fprintf(w, "Warning: no SHA256SUMS published for %s; skipping checksum verification\n", latest)
-		return nil
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s could not be fetched (HTTP %d)", latest, resp.StatusCode))
 	}
 	const sumsLimit = 64 * 1024
 	body, err := io.ReadAll(io.LimitReader(resp.Body, sumsLimit+1))
 	if err != nil {
-		fmt.Fprintf(w, "Warning: could not read SHA256SUMS for %s; skipping checksum verification\n", latest)
-		return nil
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s could not be read (%v)", latest, err))
 	}
 	if len(body) > sumsLimit {
-		// A truncated parse could miss the real entry and either skip
-		// verification or, worse, match a wrong prefix line — treat an
-		// oversized manifest as unverifiable, never as partially true.
-		fmt.Fprintf(w, "Warning: SHA256SUMS for %s exceeds %d bytes; skipping checksum verification\n", latest, sumsLimit)
-		return nil
+		// A truncated parse could miss the real entry or, worse, match a
+		// wrong prefix line — treat an oversized manifest as unverifiable,
+		// never as partially true.
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s exceeds %d bytes", latest, sumsLimit))
 	}
 
 	want := ""
@@ -656,8 +669,7 @@ func verifyChecksum(w io.Writer, cfg selfUpdateConfig, downloadBase, latest, ass
 		}
 	}
 	if matches == 0 {
-		fmt.Fprintf(w, "Warning: %s not listed in SHA256SUMS; skipping checksum verification\n", asset)
-		return nil
+		return unverified(fmt.Sprintf("%s is not listed in the SHA256SUMS of %s", asset, latest))
 	}
 
 	f, err := os.Open(path)
