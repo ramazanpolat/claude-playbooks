@@ -48,7 +48,7 @@ func TestOwnPrefixIsReserved(t *testing.T) {
 			if k, f := DeclaredReserved(m.Env); f != c.field || (f != "" && k != key) {
 				t.Errorf("a .playbook with %q: DeclaredReserved %q %q", c.body, k, f)
 			}
-			if c.field == "" && (len(m.Env.Block) != 1 || m.Env.Block[0] != "EDITOR") {
+			if c.field == "" && (len(m.Env.Block) != 2 || m.Env.Block[0] != key) {
 				t.Errorf("block read as %q", m.Env.Block)
 			}
 		}
@@ -57,6 +57,31 @@ func TestOwnPrefixIsReserved(t *testing.T) {
 	// still refused when read.
 	if err := ValidateStoredEnvKey(config.ConfigDirOverrideEnv); err == nil {
 		t.Errorf("%s in a stored file was accepted", config.ConfigDirOverrideEnv)
+	}
+}
+
+// A block list may name a CPB_ variable, which declares nothing, except the
+// ones whose place in a launch is cpb's to decide: those are refused, and
+// dropped from a file that already lists one.
+func TestBlockListTakesOwnPrefixButNotTheLaunchsOwn(t *testing.T) {
+	for _, key := range []string{"CPB_MY_TOKEN", "CPB_UPDATE_REPO", "CPB_OAUTH_TOKEN_FILE", "EDITOR"} {
+		if err := ValidateBlockKey(key); err != nil {
+			t.Errorf("%s: %v", key, err)
+		}
+		if got := WithoutReserved([]string{key}); len(got) != 1 {
+			t.Errorf("%s dropped from a stored block list", key)
+		}
+	}
+	for _, key := range []string{"CLAUDE_CONFIG_DIR", config.ConfigDirOverrideEnv, config.PlaybooksDirEnv, SecretHelperEnv, SecretFileStoreEnv, SecretStoreEnvPrefix + "DIR"} {
+		if err := ValidateBlockKey(key); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: %v", key, err)
+		}
+		if got := WithoutReserved([]string{key}); len(got) != 0 {
+			t.Errorf("%s kept in a stored block list", key)
+		}
+	}
+	if err := ValidateBlockKey("not a name"); err == nil {
+		t.Error("a malformed name was accepted")
 	}
 }
 

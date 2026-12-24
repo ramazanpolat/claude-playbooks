@@ -271,6 +271,37 @@ func IsReservedEnvKey(key string) bool {
 	return ReservedEnvKeys[key] || (strings.HasPrefix(key, OwnEnvPrefix) && !strings.HasPrefix(key, mcpEnvPrefix))
 }
 
+// launchOwnEnvKeys are the reserved keys no block list may name either: what
+// a launch does with each is cpb's to decide, never a layer's. With them goes
+// the CPB_SECRET_STORE_ family.
+var launchOwnEnvKeys = map[string]bool{
+	"CLAUDE_CONFIG_DIR":         true,
+	config.ConfigDirOverrideEnv: true,
+	SecretFileStoreEnv:          true,
+	SecretHelperEnv:             true,
+	config.PlaybooksDirEnv:      true,
+}
+
+// IsUnblockableEnvKey reports whether a block list may not name key. To block
+// a variable is to leave it out of a launch, not to declare it, so a layer
+// that cannot set a CPB_ name can still block one: `cpb play` keeps the
+// shell's credential-looking variables out of a session that way.
+func IsUnblockableEnvKey(key string) bool {
+	return launchOwnEnvKeys[key] || strings.HasPrefix(key, SecretStoreEnvPrefix)
+}
+
+// ValidateBlockKey reports whether key is a well-formed name a block list may
+// hold.
+func ValidateBlockKey(key string) error {
+	if err := ValidateEnvName(key); err != nil {
+		return err
+	}
+	if IsUnblockableEnvKey(key) {
+		return reservedKeyError(key)
+	}
+	return nil
+}
+
 // reservedKeyError says why key cannot be declared.
 func reservedKeyError(key string) error {
 	if key == SecretFileStoreEnv || strings.HasPrefix(key, SecretStoreEnvPrefix) {
@@ -342,16 +373,16 @@ func DeclaredReservedAll(e *Env) []Declared {
 	return out
 }
 
-// WithoutReserved is keys without the reserved ones. A reserved key in a
-// block list has no effect (a launch never applies one), so a file cpb
-// reads keeps no such entry once read, and the next write drops it.
+// WithoutReserved is a block list without the names it may not hold
+// (IsUnblockableEnvKey). Such an entry has no effect (a launch never applies
+// one), so a file cpb reads keeps none once read, and the next write drops it.
 func WithoutReserved(keys []string) []string {
 	if keys == nil {
 		return nil
 	}
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
-		if !IsReservedEnvKey(k) {
+		if !IsUnblockableEnvKey(k) {
 			out = append(out, k)
 		}
 	}

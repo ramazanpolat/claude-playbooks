@@ -13,18 +13,20 @@ import (
 	"github.com/ramazanpolat/claude-playbooks/internal/envset"
 )
 
-// No layer sets a variable cpb reads for itself: a statement, --env and a
-// settings file refuse it, and a .playbook that already holds one refuses
-// the launch until UNSET VAR takes it out.
+// No layer sets a variable cpb reads for itself: a statement (a value or a
+// reference), --env, --env-file and a settings file refuse it, and a
+// .playbook that already holds one refuses the launch until UNSET VAR takes
+// it out. Blocking one sets nothing, and is accepted.
 func TestLayersCannotSetCpbsOwnVariables(t *testing.T) {
 	resetCommandTestState(t)
 	aliasTestHome(t)
 	root := seedFlatPlaybook(t, "p")
-	for _, key := range []string{"CPB_UPDATE_REPO", "CPB_UPDATE_DOWNLOAD_BASE", "CPB_CLICKHOUSE", "CPB_ACCOUNT_HEADER_0"} {
+	for _, key := range []string{"CPB_UPDATE_REPO", "CPB_UPDATE_DOWNLOAD_BASE", "CPB_CLICKHOUSE", "CPB_ACCOUNT_HEADER_0", "CPB_MY_TOKEN"} {
 		for _, line := range []string{
 			"ALTER PLAYBOOK p SET VAR " + key + "='x' AS PLAINTEXT",
-			"ALTER PLAYBOOK p BLOCK VAR " + key,
+			"ALTER PLAYBOOK p SET VAR " + key + " FROM 'keychain:x'",
 			"CREATE ENV e SET " + key + "='x' AS PLAINTEXT",
+			"CREATE ENV e SET " + key + " FROM 'keychain:x'",
 		} {
 			if err := stmtErr(t, line); err == nil || !strings.Contains(err.Error(), "own shell") {
 				t.Errorf("%s: %v", line, err)
@@ -32,6 +34,18 @@ func TestLayersCannotSetCpbsOwnVariables(t *testing.T) {
 		}
 		if _, err := launchLayer("--env", key+"=x"); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("--env %s: %v", key, err)
+		}
+		envFile := filepath.Join(t.TempDir(), "env")
+		writeFile(t, envFile, key+"=x\n")
+		if _, err := launchLayer("--env-file", envFile); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("--env-file with %s: %v", key, err)
+		}
+		if _, err := launchLayer("--block", key); err != nil {
+			t.Errorf("--block %s: %v", key, err)
+		}
+		mustStmt(t, "ALTER PLAYBOOK p BLOCK VAR "+key)
+		if show := mustStmt(t, "SHOW CREATE PLAYBOOK p"); !strings.Contains(show, "BLOCK VAR "+key) {
+			t.Errorf("SHOW CREATE after BLOCK VAR %s:\n%s", key, show)
 		}
 		if err := settingsReserved("settings.json", []byte(`{"env": {"`+key+`": "x"}}`)); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("settings.json with %s: %v", key, err)
