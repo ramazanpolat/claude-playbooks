@@ -5,12 +5,13 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ramazanpolat/claude-playbooks/internal/credential"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 )
 
 // displayEnvValue is what SHOW and EXPLAIN print for a stored value:
-// redacted when the key looks like a credential (manifest.LooksLikeSecretKey),
-// with only a URL's credential masked otherwise.
+// redacted when the key or the value looks like a credential
+// (internal/credential), with only a URL's credential masked otherwise.
 func displayEnvValue(key, value string) string {
 	if value == "" {
 		return value
@@ -18,7 +19,11 @@ func displayEnvValue(key, value string) string {
 	if manifest.LooksLikeSecretKey(key) {
 		return redactSecretValue(value)
 	}
-	return redactURLCredentials(value)
+	masked := redactURLCredentials(value)
+	if credential.Shape(masked) != "" { // outside a URL's userinfo
+		return redactSecretValue(value)
+	}
+	return masked
 }
 
 // urlUserinfo matches the credential an absolute URL carries before its

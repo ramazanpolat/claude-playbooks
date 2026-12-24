@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
+	"github.com/ramazanpolat/claude-playbooks/internal/credential"
 )
 
 // The request is the one input cpb ask sends that the user typed, so it is
@@ -22,23 +22,9 @@ var askRefShape = regexp.MustCompile(`^([a-z][a-z0-9+.-]*:|<[^<>]+>$)`)
 // askURLPassword is a URL that carries a password: scheme://user:pass@host.
 var askURLPassword = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:[^/\s@]+@`)
 
-// askTokenShapes are words shaped like a credential, by kind.
-var askTokenShapes = []struct {
-	kind string
-	re   *regexp.Regexp
-}{
-	{"an Anthropic key", regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{10,}`)},
-	{"an API key (sk-...)", regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`)},
-	{"a GitHub token", regexp.MustCompile(`\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`)},
-	{"a GitLab token", regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{20,}`)},
-	{"a Slack token", regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`)},
-	{"an AWS access key", regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`)},
-	{"a Google API key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`)},
-	{"a JSON web token", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`)},
-}
-
 // askLongHex and askLongRun are long unbroken runs a key or a token is made
 // of; a run that follows a word naming a hash (sha256, commit) is a hash.
+// Only a request is judged by them: a stored value may be any long id.
 var (
 	askLongHex = regexp.MustCompile(`\b[0-9a-fA-F]{32,}\b`)
 	askLongRun = regexp.MustCompile(`\b[A-Za-z0-9_-]{40,}\b`)
@@ -50,7 +36,7 @@ var (
 func askRequestCredential(request string) string {
 	for _, m := range askKeyValue.FindAllStringSubmatch(request, -1) {
 		key, value := m[1], m[2]
-		if !manifest.LooksLikeSecretKey(key) || manifest.PlainSetting(value) || askRefShape.MatchString(value) {
+		if !credential.Key(key) || credential.Plain(value) || askRefShape.MatchString(value) {
 			continue
 		}
 		if strings.Trim(value, ".*x") == "" {
@@ -61,10 +47,8 @@ func askRequestCredential(request string) string {
 	if askURLPassword.MatchString(request) {
 		return "a URL with a password in it"
 	}
-	for _, t := range askTokenShapes {
-		if t.re.MatchString(request) {
-			return "a word shaped like " + t.kind
-		}
+	if kind := credential.Shape(request); kind != "" {
+		return "a word shaped like " + kind
 	}
 	for _, re := range []*regexp.Regexp{askLongHex, askLongRun} {
 		for _, loc := range re.FindAllStringIndex(request, -1) {

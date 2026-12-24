@@ -13,6 +13,7 @@ import (
 	"github.com/ramazanpolat/claude-playbooks/internal/account"
 	"github.com/ramazanpolat/claude-playbooks/internal/auth"
 	"github.com/ramazanpolat/claude-playbooks/internal/config"
+	"github.com/ramazanpolat/claude-playbooks/internal/credential"
 	"github.com/ramazanpolat/claude-playbooks/internal/envset"
 	"github.com/ramazanpolat/claude-playbooks/internal/grammar"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
@@ -1085,7 +1086,7 @@ func applyVarClauses(set, refs *map[string]string, block *[]string, desc *string
 				delete(*refs, v.Key)
 				(*set)[v.Key] = v.Value
 				line := "set       " + v.Key
-				if c.Plaintext && manifest.LooksLikeSecretKey(v.Key) {
+				if c.Plaintext && (credential.Key(v.Key) || credential.Shape(v.Value) != "") {
 					line += " (plaintext)"
 				}
 				lines = append(lines, line)

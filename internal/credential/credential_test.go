@@ -1,0 +1,76 @@
+package credential
+
+import (
+	"strings"
+	"testing"
+)
+
+// Made-up values: the shape of a credential, and none.
+var (
+	run  = strings.Repeat("Ab1", 12)
+	caps = strings.Repeat("A1", 8)
+)
+
+func TestKey(t *testing.T) {
+	for _, k := range []string{"GITHUBTOKEN", "MY_secret", "MYSQL_PWD", "SOME_AUTH", "API_KEY", "MY_APIKEY", "PUBLIC_SECRET", "PASS", "GH_PAT", "KEYS", "DB_PASSPHRASE", "CREDENTIALS_FILE"} {
+		if !Key(k) {
+			t.Errorf("%s is not taken for a credential's name", k)
+		}
+	}
+	for _, k := range []string{"", "X", "COMPASS_URL", "PATH", "AUTHOR", "KEYBOARD", "PUBLIC_KEY", "PUB_KEYS", "OPENAI"} {
+		if Key(k) {
+			t.Errorf("%s is taken for a credential's name", k)
+		}
+	}
+}
+
+// Every known shape is found wherever it stands in a value, and its start
+// alone by Begun.
+func TestShape(t *testing.T) {
+	for v, kind := range map[string]string{
+		"sk-ant-" + run:                     "an Anthropic key",
+		"sk-proj-" + run:                    "an API key (sk-...)",
+		"rk-" + run:                         "an API key (rk-...)",
+		"ghp_" + run:                        "a GitHub token",
+		"github_pat_" + run:                 "a GitHub token",
+		"glpat-" + run:                      "a GitLab token",
+		"xoxb-" + run:                       "a Slack token",
+		"xoxe-" + run:                       "a Slack token",
+		"AKIA" + caps:                       "an AWS access key",
+		"ASIA" + caps:                       "an AWS access key",
+		"AIza" + run[:35]:                   "a Google API key",
+		"hf_" + run:                         "a Hugging Face token",
+		"npm_" + run:                        "an npm token",
+		"eyJ" + run + "." + run + "." + run: "a JSON web token",
+		"Bearer " + run:                     "an Authorization value",
+		"basic " + run + "==":               "an Authorization value",
+	} {
+		for _, in := range []string{v, "'" + v + "'", "x=" + v + ",y=1", "https://api.example.com/?k=" + v} {
+			if got := Shape(in); got != kind {
+				t.Errorf("%q: %q, want %q", in, got, kind)
+			}
+		}
+		if !Begun(v[:len(v)-10]) || !Begun("'"+v) {
+			t.Errorf("%q: its start is not seen", v)
+		}
+	}
+}
+
+// What is no known shape is a setting, however long: it is stored without
+// AS PLAINTEXT and shown.
+func TestShapeLeavesSettingsAlone(t *testing.T) {
+	for _, v := range []string{
+		"", "8000", "true", "info", "claude-sonnet-4-5-20250929", "sk-learn", "task-force-of-the-whole-company-1",
+		"0123456789abcdef0123456789abcdef01234567", "11111111-1111-4111-8111-111111111111",
+		"sha256:" + strings.Repeat("0f", 32), "/home/user/projects/my-long-project-name-for-the-team-2",
+		"https://proxy.example.com:8443/v1", "npm_config_registry", "Bearer ${GATEWAY}", "basic internationalization",
+		"bearer token-for-the-gateway-account", "sk-ant-...", "keychain:pilot/some-service-name",
+	} {
+		if got := Shape(v); got != "" {
+			t.Errorf("%q: taken for %s", v, got)
+		}
+	}
+	if Literal("MAX_THINKING_TOKENS", "8000") || !Literal("MAX_THINKING_TOKENS", "x") || !Literal("OPENAI", "sk-"+run) || Literal("OPENAI", "gpt") {
+		t.Error("Literal: the name rule or the value rule is not applied")
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ramazanpolat/claude-playbooks/internal/credential"
 	"github.com/ramazanpolat/claude-playbooks/internal/grammar"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 	"github.com/ramazanpolat/claude-playbooks/internal/settings"
@@ -459,11 +460,11 @@ func mcpCreateClauses(configDir string, m *manifest.Manifest) ([]grammar.Clause,
 					out = append(out, grammar.Var{Key: k, Ref: ref})
 					continue
 				}
-				credential := manifest.LooksLikeSecretKey(k)
+				named := credential.Key(k)
 				if kind == "H" {
-					credential = grammar.CredentialHeader(k)
+					named = grammar.CredentialHeader(k)
 				}
-				if credential && !manifest.PlainSetting(v) {
+				if named && !credential.Plain(v) || credential.Shape(v) != "" {
 					ok = false
 				}
 				out = append(out, grammar.Var{Key: k, Value: v})

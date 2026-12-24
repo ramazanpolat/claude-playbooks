@@ -998,10 +998,12 @@ disambiguates.
   (`manifest.RefRefusedKeys`) and is empty today.
 
 **The grammar refuses a credential-looking literal**: a
-`SET [VAR] K=V` whose key looks like a credential (the rule SHOW uses to
-redact: `TOKEN`, `SECRET`, `PASSWORD`, `AUTH`, `*_KEY`, …) is
+`SET [VAR] K=V` whose key looks like a credential, or whose value has a
+known credential's shape whatever its key (`SET VAR OPENAI=sk-…`), is
 refused, naming the key and never the value, and pointing at
-`SET K FROM '<ref>'`. A value that cannot be a secret is let through: empty,
+`SET K FROM '<ref>'`. Both rules are the ones SHOW redacts by (see
+[Redaction](#redaction)). Under a credential's name, a value that cannot be
+a secret is let through: empty,
 an integer, or `true`/`false`, so `SET VAR MAX_THINKING_TOKENS=8000` works.
 **`AS PLAINTEXT` stores one knowingly**, for a pilot
 without a secret helper: `SET VAR SENTRY_AUTH_TOKEN=… AS PLAINTEXT` (an
@@ -2018,7 +2020,8 @@ and, for a remote server, its request headers (`HEADER`). `DROP MCP SERVER
   `Bearer <token>`, not the bare token.
 - **Credentials take a reference, always.** A credential-looking `VAR` key or
   `HEADER` name (the variable rule, plus `Authorization`, `Proxy-Authorization`
-  and `Cookie`) must use `FROM '<ref>'`; a literal is refused, and `AS
+  and `Cookie`), and any value with a known credential's shape, must use
+  `FROM '<ref>'`; a literal is refused, and `AS
   PLAINTEXT` is not accepted on an MCP server, because the literal would be
   written into Claude's config. Other literals are written as given.
 - `DROP MCP SERVER` also forgets the references it derived.
@@ -2633,12 +2636,12 @@ than answer.
 
 ### Redaction
 
-A `set` key that looks like a credential
+A `set` entry whose key or value looks like a credential
 prints a masked value instead of the resolved one, everywhere a `set` entry
 is shown: `SHOW PLAYBOOK`, `SHOW ENV`, `EXPLAIN PLAYBOOK` and the TUI. There is no separate per-field
 secret marker in an env set's TOML (its `set` is a plain
-`map[string]string`); a key-name heuristic (case-insensitive) is what decides
-it, in three rules, each as wide as it can be without swallowing an obvious
+`map[string]string`), so two heuristics decide: the key's name, and the
+value's shape (below). The name rule (case-insensitive) is three rules, each as wide as it can be without swallowing an obvious
 non-secret:
 
 | Rule | Matches | Because | Cost |
@@ -2653,8 +2656,28 @@ an over-redacted ordinary key costs one masked value. A bare `PWD` is masked on
 those terms -- it usually names the working directory, but it could name a
 password, and guessing "directory" is the assumption that leaks.
 
-**A credential inside a connection URL is masked from the value**, since no
-rule above can see it: `DATABASE_URL`, `REDIS_URL`, `AMQP_URL` and
+**A value with a known credential's shape is masked whatever its key**
+(`OPENAI=sk-…`), wherever in the value it stands
+(`OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer …'`). The shapes are the
+ones issuers document, each its own start and a minimum length after it:
+
+| Shape | Starts with |
+|---|---|
+| Anthropic key, API key | `sk-ant-`, `sk-`, `rk-` |
+| GitHub, GitLab token | `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`; `glpat-` |
+| Slack token | `xoxb-`, `xoxp-` and the other `xox?-` kinds |
+| AWS access key, Google API key | `AKIA`, `ASIA`; `AIza` |
+| Hugging Face, npm token | `hf_`, `npm_` |
+| JSON web token | `eyJ`, three parts with dots |
+| `Authorization` value | `Bearer ` or `Basic ` and a run with a digit in it |
+
+This rule is narrow where the name rule is wide: a long run of letters and
+digits alone is as often a commit, a digest or an id, so it is shown. A
+credential of no known shape under a plain name is therefore shown too;
+name the variable for what it holds, or store a reference.
+
+**A credential inside a connection URL is masked from the value**, since
+neither rule above can see it: `DATABASE_URL`, `REDIS_URL`, `AMQP_URL` and
 `MONGODB_URI` name nothing secret while carrying a password. Only the URL's
 userinfo is masked, not the whole value -- the scheme, host and database stay
 legible, because a wholly masked `DATABASE_URL` would train the pilot to read
@@ -2685,7 +2708,8 @@ an ordinary callback URL is mangled as though it carried a credential.
 ```
 
 A credential in a URL **query parameter** (`?password=`, a presigned
-signature) is **not** covered: recognising one needs per-scheme parameter
+signature) is **not** covered, unless its value has a known shape:
+recognising one needs per-scheme parameter
 knowledge, and a list of parameter names would go stale the way a list of key
 names does.
 
@@ -2704,8 +2728,9 @@ Variables:    SENTRY_AUTH_TOKEN=<plaintext, 43 chars>
 The JSON forms (`SHOW … --json`, `EXPLAIN … --json`, `SELECT … --json`)
 carry no value for such a variable, only `redacted` and `plaintext`, and
 `SHOW CREATE` writes `<withheld>`. No form prints the resolved value. A key that
-does not match the heuristic (`SENTRY_URL` above) is shown as it is,
-except for a credential in a URL's userinfo, which is masked as above.
+does not match the name rule (`SENTRY_URL` above) is shown as it is,
+except for a value with a credential's shape, and for a credential in a
+URL's userinfo, both masked as above.
 
 ## SELECT
 
@@ -4773,10 +4798,9 @@ and never the value: `the request looks like it holds a credential
 (ANTHROPIC_AUTH_TOKEN=...): nothing was sent. Leave the value out and name it
 instead, e.g. <token>`. It looks for `KEY=value` or `KEY: value` whose key the
 redaction rules call a credential and whose value is not a reference, a
-placeholder or a plain setting; a URL with a password; words shaped like
-known keys and tokens (Anthropic and other `sk-` keys, GitHub, GitLab and
-Slack tokens, AWS access keys, Google API keys, JSON web tokens); and long
-key-shaped runs, except a hash that follows `sha256`, `commit` and the like.
+placeholder or a plain setting; a URL with a password; words with a known
+credential's shape ([Redaction](#redaction)); and, since a request is prose
+and not a setting, long key-shaped runs, except a hash that follows `sha256`, `commit` and the like.
 
 **The ask store** (since v4.5.0). `<root>/.ask/` holds what cpb ask carries
 from one ask to the next; nothing else in cpb reads it.
@@ -4918,7 +4942,10 @@ the name-less statements they give `<name>`. Statements for other
 playbooks, and those that name their playbook, are not run:
 - first the line diff from the record (`Changes since the last APPLY (sha256
   <old> to <new>):`), or a line saying the files give it the statements they
-  gave it at the last `APPLY`;
+  gave it at the last `APPLY`. A record that holds a literal the grammar
+  now refuses (written before cpb knew the value's shape) stops the update
+  with nothing changed, naming the key: give the value a reference or `AS
+  PLAINTEXT` in the file and `APPLY` it, which writes the record anew;
 - then one `ALTER PLAYBOOK <name>`, listed as `undo`, removes what the record
   says the files wrote and they no longer write the same way: the clauses
   the update of a played playbook undoes, above. So a clause a base file

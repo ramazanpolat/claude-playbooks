@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ramazanpolat/claude-playbooks/internal/account"
+	"github.com/ramazanpolat/claude-playbooks/internal/credential"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 	"github.com/ramazanpolat/claude-playbooks/internal/playbook"
 )
@@ -1310,6 +1311,15 @@ func (p *parser) createPlaybookClause() (*Clause, *Error) {
 	return nil, nil
 }
 
+// credentialSubject is what a refusal says looks like a credential: the
+// key by its name, or the value a plain name holds. Never the value itself.
+func credentialSubject(key, value string) string {
+	if credential.Key(key) && !credential.Plain(value) {
+		return key
+	}
+	return "the value of " + key
+}
+
 // set reads the body of SET [VAR]: a list of K=V, or one K FROM '<ref>'.
 // Nothing here echoes a value or a reference, nor a token that may be one.
 func (p *parser) set(c *Clause) *Error {
@@ -1322,7 +1332,9 @@ func (p *parser) set(c *Clause) *Error {
 		return p.setRef(c, t)
 	}
 	c.Kind = SetVar
-	var credentials []Token // credential-looking literals, checked once AS PLAINTEXT is known
+	// The first credential-looking literal, judged once AS PLAINTEXT is known.
+	var secretKey, secretSubject string
+	var secretPos Pos
 	for !p.atEnd() && !p.isStarter() && !p.at("AS") {
 		t := p.toks[p.i]
 		k, v, ok := strings.Cut(t.Text, "=")
@@ -1345,8 +1357,8 @@ func (p *parser) set(c *Clause) *Error {
 		if err := manifest.ValidateEnvValue(k, v); err != nil {
 			return errAt(t.Pos, err.Error())
 		}
-		if manifest.LooksLikeSecretKey(k) && !manifest.PlainSetting(v) {
-			credentials = append(credentials, Token{Text: k, Pos: t.Pos})
+		if secretKey == "" && credential.Literal(k, v) {
+			secretKey, secretSubject, secretPos = k, credentialSubject(k, v), t.Pos
 		}
 		c.Vars = append(c.Vars, Var{Key: k, Value: v})
 		p.i++
@@ -1361,14 +1373,13 @@ func (p *parser) set(c *Clause) *Error {
 	}
 	// A credential is never stored as plain text by accident: it takes a
 	// reference, or AS PLAINTEXT saying so. The error names the key only.
-	if len(credentials) > 0 && !c.Plaintext {
-		k := credentials[0]
+	if secretKey != "" && !c.Plaintext {
 		set := "SET" // the fix must parse where it is suggested: a playbook takes SET VAR
 		if slices.Equal(p.starters, alterPlaybookStarters) {
 			set = "SET VAR"
 		}
-		return errAt(k.Pos, fmt.Sprintf("%s looks like a credential: use %s %s FROM '<ref>' (needs a secret helper), "+
-			"or add AS PLAINTEXT to store the literal knowingly", k.Text, set, k.Text))
+		return errAt(secretPos, fmt.Sprintf("%s looks like a credential: use %s %s FROM '<ref>' (needs a secret helper), "+
+			"or add AS PLAINTEXT to store the literal knowingly", secretSubject, set, secretKey))
 	}
 	p.note(p.starters...)
 	return nil
@@ -1905,8 +1916,8 @@ func (p *parser) mcpEnv(m *MCP) *Error {
 		if t.Comma && (t.Quoted || p.kvAt(p.i+1)) {
 			v = strings.TrimSuffix(v, ",")
 		}
-		if manifest.LooksLikeSecretKey(k) && !manifest.PlainSetting(v) {
-			return errAt(t.Pos, fmt.Sprintf("%s looks like a credential: on an MCP server it takes a reference, VAR %s FROM '<ref>' (a literal would be written into Claude Code's config)", k, k))
+		if credential.Literal(k, v) {
+			return errAt(t.Pos, fmt.Sprintf("%s looks like a credential: on an MCP server it takes a reference, VAR %s FROM '<ref>' (a literal would be written into Claude Code's config)", credentialSubject(k, v), k))
 		}
 		m.Env = append(m.Env, Var{Key: k, Value: v})
 		p.i++
@@ -1937,12 +1948,16 @@ func (p *parser) mcpHeader(m *MCP) *Error {
 		m.Headers = append(m.Headers, Var{Key: n.Text, Ref: r.Text})
 		return nil
 	}
+	carries := errAt(n.Pos, fmt.Sprintf("header %s carries a credential: it takes a reference, HEADER '%s' FROM '<ref>' (the whole value, e.g. 'Bearer …')", n.Text, n.Text))
 	if CredentialHeader(n.Text) {
-		return errAt(n.Pos, fmt.Sprintf("header %s carries a credential: it takes a reference, HEADER '%s' FROM '<ref>' (the whole value, e.g. 'Bearer …')", n.Text, n.Text))
+		return carries
 	}
 	v, err := p.take("HEADER", "'<value>'")
 	if err != nil {
 		return err
+	}
+	if credential.Shape(v.Text) != "" {
+		return carries
 	}
 	p.quiet = true
 	m.Headers = append(m.Headers, Var{Key: n.Text, Value: v.Text})
