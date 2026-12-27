@@ -308,7 +308,7 @@ func playBlockedVars() []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(k string) {
-		if !seen[k] && manifest.ValidateEnvKey(k) == nil {
+		if !seen[k] && manifest.ValidateBlockKey(k) == nil {
 			seen[k] = true
 			out = append(out, k)
 		}

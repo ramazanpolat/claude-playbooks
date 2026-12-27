@@ -91,8 +91,12 @@ jobs:
           go test ./...
           go vet ./...
 
+      # Without cgo every asset is one static binary: a Linux one starts on a
+      # machine with no glibc (Alpine), whatever this runner links against.
       - name: Build binaries
         if: steps.release_gate.outputs.release == 'true'
+        env:
+          CGO_ENABLED: '0'
         run: |
           mkdir dist
           GOOS=darwin  GOARCH=arm64 go build -ldflags "-X github.com/ramazanpolat/claude-playbooks/cmd.Version=${{ github.ref_name }}" -o dist/cpb-darwin-arm64  .
@@ -103,6 +107,20 @@ jobs:
           # LICENSE and NOTICE are assets of every release, and install.sh
           # puts them beside the install.
           cp LICENSE NOTICE dist/
+
+      - name: The Linux assets are static, and this runner's executes
+        if: steps.release_gate.outputs.release == 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for a in amd64 arm64; do
+            kind=$(file "dist/cpb-linux-$a")
+            echo "$kind"
+            case "$kind" in *"statically linked"*) ;; *) echo "::error::cpb-linux-$a is not a static binary"; exit 1;; esac
+          done
+          out="$(dist/cpb-linux-amd64 --version)"
+          echo "$out"
+          case "$out" in *"$TAG"*) ;; *) echo "::error::cpb-linux-amd64 does not report the tag"; exit 1;; esac
 
       - name: Generate checksums
         if: steps.release_gate.outputs.release == 'true'

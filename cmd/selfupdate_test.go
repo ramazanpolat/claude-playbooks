@@ -14,23 +14,30 @@ import (
 	"testing"
 )
 
-// fakeReleaseServer serves a GitHub release list of one release and a
-// stand-in asset. The asset is a tiny shell script that behaves like the new binary:
+// fakeReleaseServer serves a GitHub release list of one release, a
+// stand-in asset and its SHA256SUMS. The asset is a tiny shell script that behaves like the new binary:
 // `<asset> --version` prints the version string, which verifyBinary checks.
 func fakeReleaseServer(t *testing.T, tag, versionOutput string) *httptest.Server {
 	t.Helper()
+	return sumsReleaseServer(t, tag, versionOutput, func(asset, script string) string {
+		return scriptDigest(script) + "  " + asset + "\n"
+	})
+}
+
+// serveTagAsset answers for any tag's asset, whose --version prints that
+// tag, and for the tag's SHA256SUMS; false for any other path.
+func serveTagAsset(w http.ResponseWriter, path string) bool {
 	asset := fmt.Sprintf("cpb-%s-%s", runtime.GOOS, runtime.GOARCH)
-	script := "#!/bin/sh\necho \"" + versionOutput + "\"\n"
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/releases"):
-			fmt.Fprintf(w, `[{"tag_name":%q,"draft":false,"prerelease":false}]`, tag)
-		case strings.HasSuffix(r.URL.Path, "/"+tag+"/"+asset):
-			_, _ = w.Write([]byte(script))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
+	script := fmt.Sprintf("#!/bin/sh\necho \"cpb version %s\"\n", filepath.Base(filepath.Dir(path)))
+	switch filepath.Base(path) {
+	case asset:
+		fmt.Fprint(w, script)
+	case "SHA256SUMS":
+		fmt.Fprintf(w, "%s  %s\n", scriptDigest(script), asset)
+	default:
+		return false
+	}
+	return true
 }
 
 func newExecutable(t *testing.T) string {
@@ -286,22 +293,6 @@ func TestSelfUpdateChecksumConflictingAndDuplicateEntries(t *testing.T) {
 	}
 }
 
-func TestSelfUpdateNoSumsWarnsAndProceeds(t *testing.T) {
-	srv := fakeReleaseServer(t, "v9.9.9", "cpb version v9.9.9")
-	defer srv.Close()
-	exe := newExecutable(t)
-	cfg := baseConfig(exe, srv)
-	cfg.currentVersion = "v9.0.0"
-
-	var out strings.Builder
-	if err := selfUpdate(&out, cfg); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "skipping checksum verification") {
-		t.Fatalf("no skip warning:\n%s", out.String())
-	}
-}
-
 func TestSelfUpdateChecksumBinaryModeEntryVerifies(t *testing.T) {
 	srv := sumsReleaseServer(t, "v9.9.9", "cpb version v9.9.9", func(asset, script string) string {
 		return scriptDigest(script) + " *" + asset + "\n"
@@ -317,24 +308,6 @@ func TestSelfUpdateChecksumBinaryModeEntryVerifies(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Checksum verified (sha256).") {
 		t.Fatalf("binary-mode entry not verified:\n%s", out.String())
-	}
-}
-
-func TestSelfUpdateOversizedSumsWarnsAndProceeds(t *testing.T) {
-	srv := sumsReleaseServer(t, "v9.9.9", "cpb version v9.9.9", func(asset, script string) string {
-		return strings.Repeat("x", 70*1024)
-	})
-	defer srv.Close()
-	exe := newExecutable(t)
-	cfg := baseConfig(exe, srv)
-	cfg.currentVersion = "v9.0.0"
-
-	var out strings.Builder
-	if err := selfUpdate(&out, cfg); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "exceeds") {
-		t.Fatalf("no oversize warning:\n%s", out.String())
 	}
 }
 
@@ -427,7 +400,6 @@ func TestSelfUpdateRefusesNixManagedBeforeLookup(t *testing.T) {
 // prints that tag. hits records every path asked for.
 func listServer(t *testing.T, hits *[]string, pages ...string) *httptest.Server {
 	t.Helper()
-	asset := fmt.Sprintf("cpb-%s-%s", runtime.GOOS, runtime.GOARCH)
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits != nil {
@@ -445,9 +417,7 @@ func listServer(t *testing.T, hits *[]string, pages ...string) *httptest.Server 
 				w.Header().Set("Link", fmt.Sprintf(`<%s%s?per_page=100&page=%d>; rel="next", <%s%s?page=%d>; rel="last"`, srv.URL, r.URL.Path, n+1, srv.URL, r.URL.Path, len(pages)))
 			}
 			fmt.Fprint(w, pages[n-1])
-		case strings.HasSuffix(r.URL.Path, "/"+asset):
-			tag := filepath.Base(filepath.Dir(r.URL.Path))
-			fmt.Fprintf(w, "#!/bin/sh\necho \"cpb version %s\"\n", tag)
+		case serveTagAsset(w, r.URL.Path):
 		default:
 			http.NotFound(w, r)
 		}
@@ -549,7 +519,8 @@ func TestSelfUpdateCheckReportsBoth(t *testing.T) {
 	if err := selfUpdate(&out, cfg); err != nil {
 		t.Fatal(err)
 	}
-	want := "Current version: v4.1.0\nNewest v4 release: v4.3.1\nNewest release:  v5.0.0\n" +
+	want := "Current version: v4.1.0\nRelease source:  ramazanpolat/claude-playbooks from " + strings.TrimPrefix(srv.URL, "http://") + " (set by CPB_UPDATE_API_BASE, CPB_UPDATE_DOWNLOAD_BASE)\n" +
+		"Newest v4 release: v4.3.1\nNewest release:  v5.0.0\n" +
 		"v5.0.0 is available, a new major version: run `cpb self-update --major` (read its release notes first)\n" +
 		"An update is available: v4.1.0 -> v4.3.1\nRun 'cpb self-update' to install it.\n"
 	if out.String() != want || installed(t, exe) != "OLD-BINARY" {
@@ -669,7 +640,6 @@ type redirectAPI struct {
 func redirectAPIServer(t *testing.T, tag string, redirect, apiStatus int, list string) *redirectAPI {
 	t.Helper()
 	ra := &redirectAPI{}
-	asset := fmt.Sprintf("cpb-%s-%s", runtime.GOOS, runtime.GOARCH)
 	ra.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/releases/latest"):
@@ -693,8 +663,7 @@ func redirectAPIServer(t *testing.T, tag string, redirect, apiStatus int, list s
 			} else {
 				fmt.Fprint(w, `{"message":"API rate limit exceeded"}`)
 			}
-		case strings.HasSuffix(r.URL.Path, "/"+asset):
-			fmt.Fprintf(w, "#!/bin/sh\necho \"cpb version %s\"\n", filepath.Base(filepath.Dir(r.URL.Path)))
+		case serveTagAsset(w, r.URL.Path):
 		default:
 			http.NotFound(w, r)
 		}

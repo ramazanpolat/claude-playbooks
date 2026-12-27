@@ -226,7 +226,7 @@ func labelVarNameProblem(n string) string {
 		return fmt.Sprintf("an entry of %d characters is shaped like a credential, not a variable's name", utf8.RuneCountInString(n))
 	}
 	up := strings.ToUpper(n)
-	if strings.HasPrefix(up, "CPB_") || up == "CLAUDE_CONFIG_DIR" || account.IsReserved(up) {
+	if strings.HasPrefix(up, manifest.OwnEnvPrefix) || up == "CLAUDE_CONFIG_DIR" || account.IsReserved(up) {
 		return n + " is cpb's own or an account's variable"
 	}
 	if slices.Contains(labelVarIdentities, up) {

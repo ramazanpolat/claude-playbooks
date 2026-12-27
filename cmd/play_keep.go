@@ -145,7 +145,7 @@ func keepBlocked(defaults, keep, own map[string]bool) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(k string) {
-		if !seen[k] && !keep[k] && !own[k] && manifest.ValidateEnvKey(k) == nil {
+		if !seen[k] && !keep[k] && !own[k] && manifest.ValidateBlockKey(k) == nil {
 			seen[k] = true
 			out = append(out, k)
 		}

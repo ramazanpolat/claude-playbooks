@@ -3890,7 +3890,11 @@ A **bare inherited `CLAUDE_CONFIG_DIR` is discarded**. The opt-in is deliberatel
 
 `CPB_CONFIG_DIR` is a **reserved key**, like `CLAUDE_CONFIG_DIR`: a manifest `[env]` block, an env set, `--env` and `--env-file` all refuse it (`CPB_CONFIG_DIR is managed by cpb and cannot be overridden`). Declaring it could never redirect the launch that declares it — the request is read from the process environment before any layer is applied — but it would place the variable in the child's environment, from where it *would* redirect a further launch made inside the session. A key that cannot do the thing it names, yet silently affects the next launch, is refused outright.
 
-`CPB_SECRET_FILE_STORE` and every `CPB_SECRET_STORE_*` are reserved keys too (since v4.7.0), refused the same way with `<key> is cpb's own secret-store setting and cannot be declared: set CPB_SECRET_FILE_STORE=1 in the environment of the one machine that needs it, never in a playbook`. A launch drops both from the environment of every helper and every launched program, whatever set them, so the file-store opt-in is not passed into a session: a cpb started inside one has none. `CPB_SECRET_HELPER` is reserved too (since v4.7.0), refused with `CPB_SECRET_HELPER is yours to set and cannot be declared in a playbook, a recipe or an env set: set it in your own shell, or use ALTER DEFAULTS SET secret_helper`. It is not dropped: what your own environment holds reaches the session. A settings file's `env` (the playbook's `settings.json`, the working folder's `.claude/settings.json` and `settings.local.json`, `--settings`) that sets a reserved key refuses the launch. A launch never applies a layer's value or block for a reserved key. `CPB_PLAYBOOKS_DIR` is reserved too (since v4.7.0), refused with `CPB_PLAYBOOKS_DIR is yours to set and cannot be declared in a playbook, a recipe or an env set: set it in your own shell`; like `CPB_SECRET_HELPER` it is not dropped, so what your own environment holds reaches the session. A `.playbook` or env set that already holds `CPB_SECRET_HELPER`, `CPB_SECRET_FILE_STORE`, a `CPB_SECRET_STORE_*` or `CPB_PLAYBOOKS_DIR` (an earlier release let a layer declare them) still reads, so it can be shown, changed and dropped: in a block list the name has no effect, is not shown, and is gone on the next write; as a value or a reference it refuses a launch that would use it, naming the file and the statement that removes it (`ALTER PLAYBOOK <name> UNSET VAR <key>`, `ALTER ENV <name> UNSET <key>`), which takes these names. A file holding any other reserved key is refused when read, as before.
+**Every name that starts with `CPB_` is a reserved key**, for the same reason, whether cpb reads it today or not: it is a setting of cpb itself, taken from the environment of the person who runs it (`CPB_UPDATE_REPO`, `CPB_CLICKHOUSE`, `CPB_ASK_MODEL`), and never from a layer. A layer that declares one is refused with `<key> is cpb's own, as every name that starts with CPB_, and cannot be declared in a playbook, a recipe or an env set: set it in your own shell`. What your own environment holds reaches the session, unless a layer blocks it: `BLOCK VAR`, an env set's `BLOCK`, `--block` and a stored block list declare nothing, they only leave a variable out, so they may name a `CPB_` variable. The names they refuse are `CLAUDE_CONFIG_DIR`, `CPB_CONFIG_DIR`, `CPB_PLAYBOOKS_DIR`, `CPB_SECRET_HELPER`, `CPB_SECRET_FILE_STORE` and `CPB_SECRET_STORE_*`, whose place in a launch cpb decides. The one `CPB_` family a layer may set is `CPB_MCP_*`, the names `ADD MCP SERVER … FROM '<ref>'` derives and stores in the playbook's own layer. These keys have more to them:
+
+`CPB_SECRET_FILE_STORE` and every `CPB_SECRET_STORE_*` (since v4.7.0) are refused with `<key> is cpb's own secret-store setting and cannot be declared: set CPB_SECRET_FILE_STORE=1 in the environment of the one machine that needs it, never in a playbook`. A launch drops both from the environment of every helper and every launched program, whatever set them, so the file-store opt-in is not passed into a session: a cpb started inside one has none. `CPB_SECRET_HELPER` is reserved too (since v4.7.0), refused with `CPB_SECRET_HELPER is yours to set and cannot be declared in a playbook, a recipe or an env set: set it in your own shell, or use ALTER DEFAULTS SET secret_helper`. It is not dropped: what your own environment holds reaches the session. A settings file's `env` (the playbook's `settings.json`, the working folder's `.claude/settings.json` and `settings.local.json`, `--settings`) that sets a reserved key refuses the launch. A launch never applies a layer's value for a reserved key, nor its block for one of the names a block list refuses (above). `CPB_PLAYBOOKS_DIR` is reserved too (since v4.7.0), refused with `CPB_PLAYBOOKS_DIR is yours to set and cannot be declared in a playbook, a recipe or an env set: set it in your own shell`; like `CPB_SECRET_HELPER` it is not dropped, so what your own environment holds reaches the session. A `.playbook` or env set that already holds a reserved `CPB_` key other than `CPB_CONFIG_DIR` (an earlier release let a layer declare them) still reads, so it can be shown, changed and dropped: in a block list, one of the names a block list refuses has no effect, is not shown, and is gone on the next write, and any other is a block like the rest; as a value or a reference it refuses a launch that would use it, naming the file and the statement that removes it (`ALTER PLAYBOOK <name> UNSET VAR <key>`, `ALTER ENV <name> UNSET <key>`), which takes these names. A file holding `CLAUDE_CONFIG_DIR` or `CPB_CONFIG_DIR` is refused when read, as before.
+
+An MCP server's own variables (`ADD MCP SERVER … VAR`) are not under this rule, `CLAUDE_CONFIG_DIR`, `CPB_CONFIG_DIR` and `CPB_PLAYBOOKS_DIR` included: under their own names they are in that server's entry in Claude Code's config, not in a layer, and reach that server's process only, never the launch or the session's other programs. (A `FROM` reference is kept in the playbook's layer under its derived `CPB_MCP_*` name.)
 
 The override is **consumed**: the same step that binds `CLAUDE_CONFIG_DIR` removes `CPB_CONFIG_DIR`, on every path and whether or not this launch used it. It happens **after** the authentication branch and after every override layer, so a layer that names the key cannot reintroduce it; the reservation above and this binding are the same two-layer arrangement `CLAUDE_CONFIG_DIR` already has, where the binding is what makes the refusal unnecessary to trust. Every other subprocess the tool starts with an explicitly chosen `CLAUDE_CONFIG_DIR` — the declared `[update] migrate` step, the `claude auth status` probe — drops the variable too: that choice is authoritative, and a migration script that called `cpb run` would otherwise be redirected. Left in place it would reach `claude` and every process below, so an agent inside the session running `cpb run <other>` would have that launch redirected into this one's directory -- the wrong playbook writing into the wrong state. Stripping is an omission while building the child's environment array, not a mutation with a matching restore: a process environment is copied at spawn, is private to that process, and dies with it, so no signal, kill or crash can leave it half-done, and the tool cannot alter its parent's environment at all. One consequence worth stating: an override `export`ed interactively persists in that shell for later commands, since nothing can un-export a parent's variable, so every launch from that shell honours it -- the user's explicit request, not a leak.
 
@@ -5015,6 +5019,7 @@ cpb self-update            # the newest release of this major version
 cpb self-update --check    # report the newest of this major and the newest overall; install nothing
 cpb self-update --major    # allow a new major version (read its release notes first)
 cpb self-update --force    # reinstall even if already on the newest
+cpb self-update --allow-unverified  # install it even when no checksum vouches for it
 ```
 
 **Which release.** With `CPB_UPDATE_VERSION=<tag>` set, that release, and nothing is looked up (it must be a release tag; `--major` for another major; never a downgrade). Otherwise it asks as little as it can:
@@ -5028,7 +5033,7 @@ cpb self-update --force    # reinstall even if already on the newest
 - **A build that is not a release** (version `dev`) has no major version. It refuses without `--major`, saying so; `--check` says so and installs nothing.
 - **Fails closed:** if the list is needed and cannot be fetched or read (a rate limit, the network, malformed JSON, a `next` link outside the API base, more than 10 pages), it says why, exits non-zero and installs nothing. The message names each cause (the API's 403 or 429 as a rate limit, `unauthenticated requests share your IP`), the releases page, and the line that needs no lookup, `CPB_UPDATE_VERSION=<tag> cpb self-update`; when Latest is a new major it also names `cpb self-update --major` for it.
 
-It then downloads the asset for the running OS/architecture (`cpb-<goos>-<goarch>`), checks it against the release's `SHA256SUMS`, verifies it by running `--version` against the downloaded file, and atomically replaces the current executable (it stages a temp file in the executable's own directory and `rename`s it into place, so the swap is atomic and never a partial write). Symlinks are resolved first, so a `cpb` reached through a link (a package manager's, say) updates the real binary and leaves the link intact.
+It then downloads the asset for the running OS/architecture (`cpb-<goos>-<goarch>`), checks it against the release's `SHA256SUMS` (nothing is installed when that list cannot be had or does not list it, unless `--allow-unverified` is given: *Checksum policy*), makes it executable only then, verifies it by running `--version` against the downloaded file, and atomically replaces the current executable (it stages a temp file in the executable's own directory and `rename`s it into place, so the swap is atomic and never a partial write). Symlinks are resolved first, so a `cpb` reached through a link (a package manager's, say) updates the real binary and leaves the link intact.
 
 ```
 Current version: v4.1.0
@@ -5040,7 +5045,13 @@ Checksum verified (sha256).
 Updated to v4.3.1 at /Users/you/.local/bin/cpb.
 ```
 
-If already on the newest release, it prints `Already up to date.` and exits (pass `--force` to reinstall it). If the install directory is not writable (e.g. a root-owned `/usr/local/bin`), it reports that elevated privileges are needed. `GITHUB_TOKEN`, when set, is used for the GitHub API requests to avoid rate limits; it is sent only to the API base.
+If already on the newest release, it prints `Already up to date.` and exits (pass `--force` to reinstall it). If the install directory is not writable (e.g. a root-owned `/usr/local/bin`), it reports that elevated privileges are needed. `GITHUB_TOKEN`, when set, is used for the GitHub API requests to avoid rate limits; it is sent only to `https://api.github.com`, never to another API base, and a request that carries it follows no redirect (an answer that is one counts as a list that cannot be fetched).
+
+When a `CPB_UPDATE_*` variable points it at another repository, API, latest-release page or asset host, one line says so before anything is looked up, `--check` included: the repository, each host asked (the host alone, never the rest of an address), and the variables that set them.
+
+```
+Release source:  example/fork from github.com, api.github.com (set by CPB_UPDATE_REPO)
+```
 
 **A Nix-managed binary is never replaced.** When the resolved executable lies in
 `/nix/store/` (installed through devbox, `nix profile` or the flake), the store
@@ -5219,7 +5230,7 @@ preserve = ["settings.json"]
 - `source.subdir`, `update.migrate` or any `update.preserve` entry escapes its root → `invalid .playbook at <path>: <field> must be a relative path below the playbook root`. One helper validates them all, so the field name is the only difference between them.
 - `source.subdir` names a path that does not exist, or is not a directory → `<field> "<value>" not found below <root>: <stat error>` / `<field> "<value>" is not a directory below <root>`. Raised when the path is resolved, so it carries the root it was resolved against rather than the manifest path.
 - An `env` key is not a valid variable name → `invalid .playbook at <path>: env.set: invalid environment variable name "<key>"`
-- An `env` key is `CLAUDE_CONFIG_DIR` or `CPB_CONFIG_DIR` (the reserved keys) → `invalid .playbook at <path>: env.set: <key> is managed by cpb and cannot be overridden`
+- An `env` key is `CLAUDE_CONFIG_DIR` or `CPB_CONFIG_DIR` (any other reserved key is read, and refuses the launch) → `invalid .playbook at <path>: env.set: <key> is managed by cpb and cannot be overridden`
 - A key appears in both `env.set` and `env.block` → `invalid .playbook at <path>: env: <key> is both set and blocked`
 - An `env.set` value is not valid UTF-8 → `invalid .playbook at <path>: env.set: value of <key> is not valid UTF-8 and cannot be stored in a manifest`.
 - A `sandbox.mounts` entry is relative, carries another option than `:ro`, or contains a colon or line break → `invalid .playbook at <path>: sandbox.mounts entry "<entry>" must be an absolute or ~-prefixed path, optionally suffixed :ro`
@@ -5298,10 +5309,12 @@ These have no flag equivalent:
 | `CPB_LAUNCHER_RECEIPT` | Absolute path of the launcher receipt file, overriding the `XDG_STATE_HOME` computation. A test seam. |
 | `GITHUB_TOKEN` | Sent as the bearer credential on the release-API requests `self-update` makes, and on `install.sh`'s API lookup, raising the anonymous rate limit. Only to GitHub's own API: never to an overridden API base, and never on the redirect lookup at github.com. |
 | `CPB_UPDATE_VERSION` | The release `self-update` installs, with no lookup at all (a `vMAJOR.MINOR.PATCH` tag; `--major` for another major; never a downgrade). For a network whose GitHub API requests are rate-limited. |
-| `CPB_UPDATE_REPO`, `CPB_UPDATE_API_BASE`, `CPB_UPDATE_LATEST_URL`, `CPB_UPDATE_DOWNLOAD_BASE` | Redirect self-update at another repository, API, latest-release page, or asset host. Test seams. |
+| `CPB_UPDATE_REPO`, `CPB_UPDATE_API_BASE`, `CPB_UPDATE_LATEST_URL`, `CPB_UPDATE_DOWNLOAD_BASE` | Redirect self-update at another repository, API, latest-release page, or asset host. `self-update` then names the repository and the hosts in one line. Test seams. |
 | `CPB_SECRET_FILE_STORE` | `1` in cpb's own environment lets the Linux file store keep `cpb:<name>` values where `secret-tool` is installed but fails outright (a bus cpb does not know); never where it is slow or holds the name locked. Set it in the environment of the one machine that needs it, never in a playbook: a **reserved key**, refused in a manifest, an env set, `--env` and `--env-file`, and dropped from every helper's and launched program's environment (*Secrets*, the file store). `CPB_SECRET_STORE_*` are reserved the same way: cpb's hand-over to its default helper. |
 
 A variable marked *test seam* exists so the suites can run without network or a real release.
+
+Every `CPB_` variable is read from your own environment only: the prefix is reserved, so a playbook, a recipe, an env set, `--env`, `--env-file` and a settings file's `env` cannot declare one. A layer may still block one (`BLOCK VAR`), except those cpb places in a launch itself (*Caller-supplied config directory* lists them).
 
 ## Distribution
 
@@ -5353,6 +5366,13 @@ refused, native Windows explicitly so in the shim, which names WSL) and `arch`
 from `uname -m` mapped `x86_64`→`amd64`, `aarch64`/`arm64`→`arm64`. The asset is
 fetched from `<download base>/<tag>/<asset>`.
 
+Every asset is built with `CGO_ENABLED=0`, so a Linux one is a static binary and
+needs no glibc (Alpine). The release workflow checks that both Linux assets are
+static and runs the amd64 one before anything is published. Such a binary reads
+`/etc/hosts` and DNS for a host's address, and `/etc/group` for the group name
+shown in a file-store message (a group kept elsewhere is shown by its number);
+other NSS modules, such as LDAP or mDNS, are not asked.
+
 `install.sh` rides out a transient failure on each release download (the
 asset, `SHA256SUMS`, `LICENSE`, `NOTICE`): an HTTP 408, 429 or 5xx, a timeout,
 or a connection refused, reset or cut short (curl exit 7, 18, 28, 35, 52, 55,
@@ -5365,10 +5385,14 @@ latest-release lookup is asked once and never retried, so a rate limit (403,
 
 ### Checksum policy
 
-Shared verbatim by `install.sh` and the npx shim, and kept by `cpb self-update`. After downloading the asset to
+Shared by `install.sh`, `cpb self-update` and the npx shim, which differ only in the last two points. After downloading the asset to
 a temporary file, the release's `SHA256SUMS` is fetched from the same base URL
 and the asset's line located by name (`hash  name` and `hash *name` both parsed,
-comparison lowercased since sums files may carry uppercase hex).
+comparison lowercased since sums files may carry uppercase hex). All three read
+the list the same way: a line's first two fields, parted by spaces or tabs, are
+the hash and the name, a further field is ignored, carriage returns are dropped
+(a list with CRLF line ends says the same), and the name must be the asset's
+whole name (`<asset>.sig` is another file).
 
 - **A hash that is present, well-formed, and different aborts the install**, printing
   the expected and actual digests. The temporary file is removed by the trap.
@@ -5378,17 +5402,24 @@ comparison lowercased since sums files may carry uppercase hex).
   mode) verifies as one entry.
 - **An entry for the asset that is not a hash aborts**: it names the asset and
   cannot vouch for it, so the binary is refused, never installed unverified.
-- **The unverifiable cases warn and continue**: no `SHA256SUMS` published for
-  the tag, the asset not listed in it, no `sha256sum` or `shasum` on the
-  machine, and — for `install.sh` — a `CPB_INSTALL_URL` override in use.
+- **A download nothing vouches for is refused**: no `SHA256SUMS` published for
+  the tag, one that cannot be fetched or read (for `self-update` also one over
+  64 KiB), the asset not listed in it, or, for the two scripts, no `sha256sum`
+  or `shasum` on the machine. The message says which, that nothing was
+  installed, and how to install it anyway: `cpb self-update --allow-unverified`,
+  or `CPB_INSTALL_ALLOW_UNVERIFIED=1` for `install.sh` and the shim (exactly `1`). Asked for that way, it is installed with a
+  warning. Neither overrides the three refusals above, and `self-update --force`
+  is not that request: it only reinstalls the version already running.
+- **One case warns and continues**: `install.sh` with a `CPB_INSTALL_URL`, which
+  names an asset of no release, so there is no list to ask.
 
-The asymmetry is deliberate and is the policy's whole content: the sums travel
+The two refusals differ on purpose: the sums travel
 over the same channel as the binary, so they establish that what arrived is what
 was published, not that the publisher is honest. They guard against corruption
 and truncation, not a compromised host. A sums file that does not mention the
-asset says nothing about it and is unverifiable; an entry that does mention it
-but is not a single well-formed hash is evidence against the binary, and
-refuses it. A truncated download of the sums file never reaches this check: it
+asset says nothing about it, which the person installing may accept; an entry
+that does mention it but is not a single well-formed hash is evidence against
+the binary, and no switch accepts it. A truncated download of the sums file never reaches this check: it
 fails as a download, and is retried from an empty file.
 
 The download is written to a `mktemp` file inside the destination directory (the
@@ -5507,6 +5538,7 @@ Read by the two shell scripts only; the Go binary reads none of them.
 | `CPB_INSTALL_DIR` | `install.sh` | Install directory, overriding the writability probe |
 | `CPB_INSTALL_DEFAULT_DIR` | `install.sh` | The directory that probe tests. Default `/usr/local/bin` |
 | `CPB_INSTALL_URL` | `install.sh` | Exact asset URL; suppresses checksum verification with a warning |
+| `CPB_INSTALL_ALLOW_UNVERIFIED=1` | both | Install a download that no checksum vouches for, with a warning, instead of refusing it (*Checksum policy*) |
 | `CPB_INSTALL_LATEST_URL` | `install.sh` | The page whose redirect names the latest release. Default `https://github.com/<repo>/releases/latest` |
 | `CPB_INSTALL_API_BASE` | both | Where the latest release is looked up through the API (for `install.sh`, when the redirect names none). Default `https://api.github.com` |
 | `CPB_INSTALL_REPO`, `CPB_INSTALL_ASSET_PREFIX`, `CPB_INSTALL_DOWNLOAD_BASE` | both | Redirect at another repository, asset name (default `cpb`), or asset host |

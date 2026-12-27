@@ -434,7 +434,7 @@ func (p *parser) keys(what string, removal bool) ([]string, *Error) {
 		if !keyPattern.MatchString(t.Text) {
 			return errAt(t.Pos, what+" takes variable names")
 		}
-		check := manifest.ValidateEnvKey
+		check := manifest.ValidateBlockKey
 		if removal {
 			check = manifest.ValidateStoredEnvKey
 		}
