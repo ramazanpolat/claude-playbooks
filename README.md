@@ -55,8 +55,7 @@ cpb start /tmp/spike --delete                      # or a throwaway session in a
 
 ### Route one playbook to another model
 
-An account is one record: where requests go, how they authenticate, and the provider's model names.
-Every launch derives its address, key and models from one account, so an address never changes while its key stays behind.
+An account is one record: where requests go, how they authenticate, and the provider's model names. Every launch derives its address, key and models from one account, so an address never changes while its key stays behind.
 
 ```bash
 cpb CREATE ACCOUNT glm SET provider = gateway, base_url = http://localhost:8080/v1, auth = none, model = glm-5.3
