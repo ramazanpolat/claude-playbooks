@@ -1471,6 +1471,24 @@ cpb run --failover reviewer                          -- one launch; --no-failove
     the old account. A launch on the new account that wrote to the
     transcript and then failed ran the session: that is a move, and its
     error is the launch's.
+  - A session that cannot answer on the new account did not move: nothing
+    has answered it since the switch, and the transcript ends at Claude
+    Code's error for a model that account does not have (`model_not_found`)
+    or for its credential refused (`authentication_failed`). Once the
+    session has been idle and the transcript unchanged for 2 minutes, with
+    the same checks as for a move, cpb ends that claude and resumes the
+    session on the account it came from, with no prompt and the session's
+    own model. It says which account could not answer, why (naming the
+    model), and how to go on there; that switch's `outcome` is `'failed'`.
+    cpb never picks another model. Both accounts count as tried: when the
+    session meets the limit again, it moves on to the next listed one. A
+    message or a local command (`/model`) after the error clears it until the
+    next one: with nothing after it the session stays, a message that is
+    refused too brings it back after the same 2 minutes, and an answer
+    settles the move, which cpb then never looks at again. Any other error
+    may pass, and is left alone. When the way back cannot
+    be made (failover is off by then, say), the session stays, and cpb says
+    so once.
 - **Cost.** The new account reads the whole context again with no cache.
   `failover_max_context` (tokens) is an optional cap above which cpb does
   not switch and says why; there is none by default. Under a cap, a context

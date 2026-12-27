@@ -78,6 +78,15 @@ it up.
   it came from, and the summary says it did not move. If that fails too,
   cpb says nothing runs the session and prints the command that resumes it
   by hand.
+- **If the new account cannot answer.** An account may not have the session's
+  model, or its credential may be refused: every message then gets an error.
+  When nothing has answered the session there and it stops at that error for
+  two minutes, cpb takes it back to the account it came from and says which
+  account and model it was. A `/model` or a message after the error stops
+  that; if the message gets the same error, the two minutes start again. Once
+  the session is answered there, it stays. To go on there anyway, resume the session
+  with `--account <that account> --model <a model it has>`. cpb never changes
+  the model by itself.
 - **Only its own sessions.** A launch watches only the session it started.
   A session started some other way is never touched.
 - **What you see.** A line on stderr when a session moves, a summary when the
