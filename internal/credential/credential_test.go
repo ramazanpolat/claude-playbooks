@@ -91,7 +91,7 @@ func TestShapeLeavesSettingsAlone(t *testing.T) {
 		"/home/user/projects/sk-data-pipeline-configuration", "sk-data-pipeline-configuration-v2", "sk-learn-preprocessing-1-5-2-py312",
 		"sk-ant-colony-optimization-v2", "rk-staging-eu-central-cluster-node", "rk-staging-eu-central-1-cluster-node-07",
 		"basic subscription-tier-2024-annual", "basic subscriptiontier2024annual", "Bearer service-account-v2-of-the-gateway",
-		"bearer token-for-the-gateway-account", "sk-ant-...", "keychain:pilot/some-service-name",
+		"bearer token-for-the-gateway-account", "sk-ant-...", "keychain:some-service-name",
 	} {
 		if got := Shape(v); got != "" {
 			t.Errorf("%q: taken for %s", v, got)
