@@ -4991,7 +4991,7 @@ cpb self-update --allow-unverified  # install it even when no checksum vouches f
 - **A build that is not a release** (version `dev`) has no major version. It refuses without `--major`, saying so; `--check` says so and installs nothing.
 - **Fails closed:** if the list is needed and cannot be fetched or read (a rate limit, the network, malformed JSON, a `next` link outside the API base, more than 10 pages), it says why, exits non-zero and installs nothing. The message names each cause (the API's 403 or 429 as a rate limit, `unauthenticated requests share your IP`), the releases page, and the line that needs no lookup, `CPB_UPDATE_VERSION=<tag> cpb self-update`; when Latest is a new major it also names `cpb self-update --major` for it.
 
-It then downloads the asset for the running OS/architecture (`cpb-<goos>-<goarch>`), checks it against the release's `SHA256SUMS` (nothing is installed when that list cannot be had or does not list it, unless `--allow-unverified` is given: *Checksum policy*), verifies it by running `--version` against the downloaded file, and atomically replaces the current executable (it stages a temp file in the executable's own directory and `rename`s it into place, so the swap is atomic and never a partial write). Symlinks are resolved first, so a `cpb` reached through a link (a package manager's, say) updates the real binary and leaves the link intact.
+It then downloads the asset for the running OS/architecture (`cpb-<goos>-<goarch>`), checks it against the release's `SHA256SUMS` (nothing is installed when that list cannot be had or does not list it, unless `--allow-unverified` is given: *Checksum policy*), makes it executable only then, verifies it by running `--version` against the downloaded file, and atomically replaces the current executable (it stages a temp file in the executable's own directory and `rename`s it into place, so the swap is atomic and never a partial write). Symlinks are resolved first, so a `cpb` reached through a link (a package manager's, say) updates the real binary and leaves the link intact.
 
 ```
 Current version: v4.1.0
@@ -5003,7 +5003,7 @@ Checksum verified (sha256).
 Updated to v4.3.1 at /Users/you/.local/bin/cpb.
 ```
 
-If already on the newest release, it prints `Already up to date.` and exits (pass `--force` to reinstall it). If the install directory is not writable (e.g. a root-owned `/usr/local/bin`), it reports that elevated privileges are needed. `GITHUB_TOKEN`, when set, is used for the GitHub API requests to avoid rate limits; it is sent only to `https://api.github.com`, never to another API base.
+If already on the newest release, it prints `Already up to date.` and exits (pass `--force` to reinstall it). If the install directory is not writable (e.g. a root-owned `/usr/local/bin`), it reports that elevated privileges are needed. `GITHUB_TOKEN`, when set, is used for the GitHub API requests to avoid rate limits; it is sent only to `https://api.github.com`, never to another API base, and a request that carries it follows no redirect (an answer that is one counts as a list that cannot be fetched).
 
 When a `CPB_UPDATE_*` variable points it at another repository, API, latest-release page or asset host, one line says so before anything is looked up, `--check` included: the repository, each host asked (the host alone, never the rest of an address), and the variables that set them.
 
@@ -5346,7 +5346,11 @@ latest-release lookup is asked once and never retried, so a rate limit (403,
 Shared by `install.sh`, `cpb self-update` and the npx shim, which differ only in the last two points. After downloading the asset to
 a temporary file, the release's `SHA256SUMS` is fetched from the same base URL
 and the asset's line located by name (`hash  name` and `hash *name` both parsed,
-comparison lowercased since sums files may carry uppercase hex).
+comparison lowercased since sums files may carry uppercase hex). All three read
+the list the same way: a line's first two fields, parted by spaces or tabs, are
+the hash and the name, a further field is ignored, carriage returns are dropped
+(a list with CRLF line ends says the same), and the name must be the asset's
+whole name (`<asset>.sig` is another file).
 
 - **A hash that is present, well-formed, and different aborts the install**, printing
   the expected and actual digests. The temporary file is removed by the trap.

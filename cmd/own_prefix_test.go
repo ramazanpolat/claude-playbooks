@@ -146,3 +146,44 @@ func TestSelfUpdateTokenOnlyToGitHub(t *testing.T) {
 		}
 	}
 }
+
+// A redirect of the request that carries the token is not followed, not even
+// to a place net/http would send the token on to: the same host with another
+// scheme or port, or a subdomain. Without a token a redirect is followed.
+func TestSelfUpdateTokenFollowsNoRedirect(t *testing.T) {
+	for _, to := range []string{
+		"http://api.github.com/moved",
+		"https://api.github.com:8443/moved",
+		"https://sub.api.github.com/moved",
+		"https://api.github.com/moved",
+		"https://api.example/moved",
+	} {
+		for _, token := range []string{"not-a-token", ""} {
+			var sent []string
+			answer := roundTrip(func(r *http.Request) (*http.Response, error) {
+				sent = append(sent, r.URL.String()+" "+r.Header.Get("Authorization"))
+				w := httptest.NewRecorder()
+				if r.URL.Path != "/moved" {
+					w.Header().Set("Location", to)
+					w.WriteHeader(http.StatusMovedPermanently)
+				} else {
+					_, _ = w.WriteString(`[{"tag_name":"v9.9.9"}]`)
+				}
+				res := w.Result()
+				res.Request = r
+				return res, nil
+			})
+			cfg := selfUpdateConfig{repo: defaultUpdateRepo, apiBase: githubAPI, httpClient: &http.Client{Transport: answer}, token: token}
+			tags, err := fetchReleaseTags(cfg)
+			if token == "" {
+				if err != nil || len(tags) != 1 || len(sent) != 2 {
+					t.Errorf("%s, no token: %v %v, sent %q", to, tags, err, sent)
+				}
+				continue
+			}
+			if err == nil || !strings.Contains(err.Error(), "301") || len(sent) != 1 {
+				t.Errorf("%s: %v %v, sent %q", to, tags, err, sent)
+			}
+		}
+	}
+}

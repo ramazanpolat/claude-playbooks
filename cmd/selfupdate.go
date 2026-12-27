@@ -319,12 +319,12 @@ func selfUpdate(w io.Writer, cfg selfUpdateConfig) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(tmpPath, 0755); err != nil {
-		return err
-	}
 
 	if err := verifyChecksum(w, cfg, downloadBase, latest, asset, tmpPath); err != nil {
 		return fmt.Errorf("downloaded binary failed checksum verification (aborting without replacing the current one): %w", err)
+	}
+	if err := os.Chmod(tmpPath, 0755); err != nil {
+		return err
 	}
 
 	if cfg.verifyExec {
@@ -544,10 +544,14 @@ func fetchReleaseTags(cfg selfUpdateConfig) ([]string, error) {
 		}
 		req.Header.Set("User-Agent", "cpb-selfupdate")
 		req.Header.Set("Accept", "application/vnd.github+json")
+		c := *cfg.httpClient
 		if cfg.token != "" && base == githubAPI {
 			req.Header.Set("Authorization", "Bearer "+cfg.token)
+			// No redirect is followed with it: net/http would keep the header
+			// for another scheme or port of the host, and for a subdomain.
+			c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		}
-		resp, err := cfg.httpClient.Do(req)
+		resp, err := c.Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -648,11 +652,15 @@ func verifyChecksum(w io.Writer, cfg selfUpdateConfig, downloadBase, latest, ass
 
 	want := ""
 	matches := 0
-	for _, line := range strings.Split(string(body), "\n") {
-		fields := strings.Fields(line)
+	// Read as install.sh and the npx shim read it (awk): carriage returns
+	// dropped, the hash and the name a line's first two fields, whatever
+	// follows them.
+	blank := func(r rune) bool { return r == ' ' || r == '\t' }
+	for _, line := range strings.Split(strings.ReplaceAll(string(body), "\r", ""), "\n") {
+		fields := strings.FieldsFunc(line, blank)
 		// sha256sum text mode writes "hash  name"; --binary mode writes
 		// "hash *name" — both are valid manifests.
-		if len(fields) != 2 || (fields[1] != asset && fields[1] != "*"+asset) {
+		if len(fields) < 2 || (fields[1] != asset && fields[1] != "*"+asset) {
 			continue
 		}
 		matches++

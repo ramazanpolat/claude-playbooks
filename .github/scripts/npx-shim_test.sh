@@ -229,6 +229,40 @@ check "a mismatch is refused even when unverified is asked for" [ $rc != 0 ]
 check "  as a mismatch" err_has "checksum mismatch for $asset v3.30.0"
 check "  and runs nothing" out_is ""
 
+# The list is read as cpb self-update and install.sh read it: line ends and a
+# third field change nothing, and another name that contains the asset's is
+# not the asset. A mismatch is refused with the variable at 1 too.
+publish v3.31.0
+good=$(awk '{print $1}' "$store/v3.31.0/SHA256SUMS")
+other=$(printf 'ab%.0s' $(seq 32))
+listed() { # listed <shape> <hash>
+  case "$1" in
+    CRLF) printf '%s  %s\r\n' "$2" "$asset" ;;
+    "CRLF, binary mode") printf '%s *%s\r\n' "$2" "$asset" ;;
+    "a third field") printf '%s  %s  note\n' "$2" "$asset" ;;
+    "a signature before it") printf '%s  %s.sig\n%s  %s\n' "$other" "$asset" "$2" "$asset" ;;
+  esac > "$store/v3.31.0/SHA256SUMS"
+}
+for allow in 0 1; do
+  for l in CRLF "CRLF, binary mode" "a third field"; do
+    listed "$l" "$other"
+    run CPB_NPX_VERSION=v3.31.0 CPB_INSTALL_ALLOW_UNVERIFIED=$allow
+    check "a mismatch is refused, $l (variable at $allow)" [ $rc != 0 ]
+    check "  as a mismatch" err_has "checksum mismatch for $asset v3.31.0"
+    check "  and runs nothing" out_is ""
+  done
+done
+for l in CRLF "CRLF, binary mode" "a third field" "a signature before it"; do
+  listed "$l" "$good"
+  run CPB_NPX_VERSION=v3.31.0
+  check "a match verifies, $l" err_has "Checksum verified"
+  check "  and runs" out_is "cpb v3.31.0 --version"
+done
+printf '%s  %s.sig\n' "$good" "$asset" > "$store/v3.31.0/SHA256SUMS"
+run CPB_NPX_VERSION=v3.31.0
+check "only the asset's signature listed: refused" err_has "Error: $asset is not listed in"
+check "  and runs nothing" out_is ""
+
 # Bootstrap mode (the default) installs the fallback and says which.
 n=$((n + 1)); rm -rf "$t/inst"; : > "$t/curl.log"
 set +e

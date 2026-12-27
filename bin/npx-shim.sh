@@ -213,7 +213,8 @@ download() {
   if SUMS=$(curl -fsSL "${DOWNLOAD_BASE_URL}/${TAG}/SHA256SUMS" 2>/dev/null); then
     # Lowercased: sums files may carry uppercase hex, the tools emit lower.
     # sha256sum text mode writes "hash  name"; --binary mode "hash *name".
-    lines=$(printf '%s\n' "$SUMS" | awk -v a="$ASSET" '$2==a || $2=="*"a {print $1}' | tr 'A-F' 'a-f')
+    # A CRLF list says the same: awk drops the carriage returns.
+    lines=$(printf '%s\n' "$SUMS" | awk -v a="$ASSET" '{gsub(/\r/, "")} $2==a || $2=="*"a {print $1}' | tr 'A-F' 'a-f')
     want=$(printf '%s\n' "$lines" | grep . | sort -u || true)
     if command -v sha256sum >/dev/null 2>&1; then
       got=$(sha256sum "$TMP_FILE" | awk '{print $1}')

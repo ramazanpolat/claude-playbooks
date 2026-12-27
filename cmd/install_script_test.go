@@ -129,3 +129,27 @@ func TestInstallScriptChecksum(t *testing.T) {
 		}
 	}
 }
+
+// install.sh reads a list as cpb self-update does (sumsLists).
+func TestInstallScriptReadsTheList(t *testing.T) {
+	for _, sh := range shells(t) {
+		for _, c := range sumsLists {
+			srv := assetServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, c.list(scriptDigest(servedAsset), servedName))
+			})
+			for _, allow := range []string{"", "1"} {
+				out, bin, err := runInstallScript(t, srv.URL, sh, "CPB_INSTALL_ALLOW_UNVERIFIED="+allow)
+				_, serr := os.Stat(bin)
+				if c.why == "" || (allow == "1" && c.why == "not listed in") {
+					if err != nil || serr != nil || strings.Contains(out, "verified (sha256)") != (c.why == "") {
+						t.Errorf("%s, %s, allow %q: %v %v\n%s", sh, c.name, allow, err, serr, out)
+					}
+					continue
+				}
+				if err == nil || !strings.Contains(out, c.why) || !os.IsNotExist(serr) {
+					t.Errorf("%s, %s, allow %q: %v %v\n%s", sh, c.name, allow, err, serr, out)
+				}
+			}
+		}
+	}
+}
