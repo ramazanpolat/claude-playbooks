@@ -1,6 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [v4.12.0] -- 2026-12-28
+
+v4.12.0 closes gaps a review of v4.11.0 found, and makes account failover
+careful. A credential is recognised by its value, not only by its name; a
+download nothing vouches for is not installed; every `CPB_` name is cpb's own.
+Failover moves a session only to an account you have said has its model, and
+brings back one that cannot answer there. Some of this refuses what v4.11.0
+took: read "When you upgrade" first, and what to reset before going back to an
+older cpb.
 
 ### Changed
 
