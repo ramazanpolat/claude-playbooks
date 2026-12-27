@@ -634,7 +634,7 @@ func runRunOnce(cmd *cobra.Command, args []string) error {
 			switches = append(switches, "--no-sandbox")
 		}
 		return &failoverRelaunch{args: relaunchArgs(switches, tokens, pb.Name, claudeArgs, sw), sw: sw, back: relaunchArgs(switches, tokens, pb.Name, claudeArgs,
-			&failoverSwitch{From: sw.To, To: sw.From, sessionID: sw.sessionID, model: sw.fromModel, folder: sw.folder, noPrompt: true})}
+			&failoverSwitch{From: sw.To, To: sw.From, sessionID: sw.sessionID, model: sw.model, folder: sw.folder, noPrompt: true})}
 	}
 	err = preserveExitCode(err)
 	if err != nil {

@@ -29,7 +29,8 @@ import (
 // that resets more than 30 minutes from now, has been idle for two minutes,
 // and runs nothing (Claude Code's status "idle": no turn, no background
 // shell, agent or monitor), the launch ends that claude and resumes the
-// same session on the next listed account the playbook may run on, in the
+// same session on the next listed account the playbook may run on and whose
+// models list holds the session's model (failover_models.go), in the
 // same terminal and folder, with Claude Code's own continue prompt and a
 // first line saying what moved. It acts on no session it did not launch,
 // touches no credential beyond what --account does, and never loops: each
@@ -49,6 +50,9 @@ type failoverConfig struct {
 	on         bool
 	accounts   []failoverTarget
 	maxContext int64 // 0: no cap
+	// machineModels are the models of the machine's own login (DEFAULTS'
+	// machine_models); nil is not known.
+	machineModels []string
 }
 
 // The thresholds, variables so tests can shorten them.
@@ -73,11 +77,10 @@ type failoverSwitch struct {
 	// session could not answer there, and it went back to From.
 	Outcome   string `json:"outcome"`
 	sessionID string
-	// model is the one the resume on To names, "" for another kind of
-	// account; fromModel is the session's own, for the way back.
-	model     string
-	fromModel string
-	resetsAt  time.Time
+	// model is the session's own, which the resume on To names, on any
+	// kind of account, and so does the way back.
+	model    string
+	resetsAt time.Time
 	// folder is where the session ran: the resume runs from there.
 	folder string
 	// transcript and size tell, after the launch on To, whether it ran:
@@ -142,6 +145,8 @@ type failoverWatch struct {
 	fromClass string
 	// launchDir is the folder the launch started in.
 	launchDir string
+	// launched is the model the launch named (--model), "" for none.
+	launched string
 	// since is when the launch started: only a limit line written after it
 	// is this launch's own to act on; an older one was the launch before's.
 	since time.Time
@@ -375,21 +380,16 @@ func (w *failoverWatch) check(claudePID int) *failoverCandidate {
 	if err := w.resumeGuard(f.SessionID, folder, claudePID); err != nil {
 		return decline(err.Error())
 	}
-	to, why := w.pick(folder)
+	model := sessionModel(path, w.since, w.launched)
+	if model == "" {
+		return decline("the session's model is not known: no answer in its transcript names one, and the launch named none (--model)")
+	}
+	to, why := w.pick(folder, model)
 	if to == "" {
 		return decline(why)
 	}
-	fromModel := tail.model
-	if !validModel.MatchString(fromModel) {
-		fromModel = ""
-	}
-	model := fromModel
-	if accountClass(to) != w.fromClass {
-		// Another kind of account maps its own models.
-		model = ""
-	}
 	sw := &failoverSwitch{From: w.from, To: to, At: now.UTC().Format(time.RFC3339), Window: l.window, ResetsAt: rfc3339(l.resetsAt),
-		Context: tail.context, Outcome: "moved", sessionID: f.SessionID, model: model, fromModel: fromModel, resetsAt: l.resetsAt, folder: folder,
+		Context: tail.context, Outcome: "moved", sessionID: f.SessionID, model: model, resetsAt: l.resetsAt, folder: folder,
 		transcript: path, size: tfi.Size()}
 	return &failoverCandidate{sw: sw, mtime: tfi.ModTime(), procStart: f.ProcStart}
 }
@@ -457,13 +457,10 @@ func refusalSince(transcript string, from int64) (kind string, answered bool) {
 
 // refusalWords says why the session cannot answer on sw.To.
 func refusalWords(sw *failoverSwitch, kind string) string {
-	switch {
-	case kind == "authentication_failed":
+	if kind == "authentication_failed" {
 		return sw.To + "'s credential was refused"
-	case sw.model != "":
-		return sw.To + " cannot use the session's model, " + sw.model
 	}
-	return sw.To + " cannot use the model the session got there"
+	return sw.To + " cannot use the session's model, " + sw.model
 }
 
 // checkMoved decides, for one poll, whether the session goes back: a switch
@@ -640,10 +637,10 @@ func (w *failoverWatch) act(c *failoverCandidate, claudePID int, child *os.Proce
 	return true
 }
 
-// pick is the first listed account the session can move to from folder,
-// or "" and why there is none. It marks nothing: act does, once the switch
-// is made.
-func (w *failoverWatch) pick(folder string) (string, string) {
+// pick is the first listed account the session can move to from folder
+// with its model, or "" and why there is none, account by account. It marks
+// nothing: act does, once the switch is made.
+func (w *failoverWatch) pick(folder, model string) (string, string) {
 	if len(w.cfg.accounts) == 0 {
 		return "", "no account is listed (ALTER DEFAULTS SET failover_accounts = [...])"
 	}
@@ -657,13 +654,21 @@ func (w *failoverWatch) pick(folder string) (string, string) {
 		tried := w.episode.tried[t.name]
 		w.episode.mu.Unlock()
 		switch {
-		case t.name == w.from || tried:
+		case t.name == w.from:
 			continue
-		case full[t.name]:
-			skipped = append(skipped, t.name+" is at its limit")
+		case tried:
+			skipped = append(skipped, t.name+" was tried already")
 			continue
 		case !t.anyProvider && accountClass(t.name) != w.fromClass:
 			skipped = append(skipped, t.name+" is another kind of account (list it as '"+t.name+" (any provider)' to allow)")
+			continue
+		}
+		if why := modelRefusal(t.name, w.cfg.machineModels, model); why != "" {
+			skipped = append(skipped, why)
+			continue
+		}
+		if full[t.name] {
+			skipped = append(skipped, t.name+" is at its limit")
 			continue
 		}
 		if w.canRunOn != nil {
@@ -674,11 +679,10 @@ func (w *failoverWatch) pick(folder string) (string, string) {
 		}
 		return t.name, ""
 	}
-	why := "every listed account was tried or is at its limit"
-	if len(skipped) > 0 {
-		why += " (" + strings.Join(skipped, "; ") + ")"
+	if len(skipped) == 0 {
+		return "", "no other account is listed"
 	}
-	return "", why
+	return "", "no listed account can take the session's model, " + model + " (" + strings.Join(skipped, "; ") + ")"
 }
 
 func windowWords(w string) string {
@@ -942,7 +946,17 @@ func failoverWatchFor(in failoverWatchInput) (*failoverWatch, error) {
 		from = account.Machine
 	}
 	w := &failoverWatch{cfg: cfg, configDir: in.configDir, playbook: in.pb.Name, from: from,
-		fromClass: accountClass(from), launchDir: in.wd, episode: activeEpisode, since: failoverNow()}
+		fromClass: accountClass(from), launchDir: in.wd, launched: launchedModel(in.claudeArgs), episode: activeEpisode, since: failoverNow()}
+	if failoverHandover == nil {
+		// Once, at the launch a person typed; a move says its own reasons.
+		var names []string
+		for _, t := range cfg.accounts {
+			names = append(names, t.name)
+		}
+		if line := modelsNotKnownLine(modelsNotKnown(names, cfg.machineModels)); line != "" {
+			fmt.Fprintln(os.Stderr, "cpb: failover: "+line)
+		}
+	}
 	if !failoverBack {
 		w.moved = failoverHandover
 	}

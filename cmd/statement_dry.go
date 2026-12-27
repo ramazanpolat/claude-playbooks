@@ -27,6 +27,9 @@ type dryState struct {
 	// The DEFAULTS model rows earlier statements would leave (nil: none).
 	defaultsPicker    *settings.Object
 	hasDefaultsPicker bool
+	// defaultsFailover is DEFAULTS' failover settings as earlier statements
+	// would leave them (nil: as on disk).
+	defaultsFailover *failoverDefaults
 
 	// accounts written (nil: dropped), and the DEFAULTS account.
 	accounts          map[string]*account.Account

@@ -32,7 +32,7 @@ func fastFailover(t *testing.T, quiet, minWait time.Duration) {
 
 func tokenAccount(t *testing.T, name, token string) {
 	t.Helper()
-	putAccount(t, account.Account{Name: name, Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeToken, Value: token}})
+	putAccount(t, account.Account{Name: name, Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeToken, Value: token}, Models: []string{"*"}})
 }
 
 const failSID = "11111111-2222-4333-8444-555555555555"
@@ -269,7 +269,7 @@ func TestFailoverFallsBackWhenTheNewAccountFails(t *testing.T) {
 	fakeProcs(t, nil)
 	fastFailover(t, 0, time.Minute)
 	tokenAccount(t, "acc-a", "tok-a")
-	putAccount(t, account.Account{Name: "acc-ref", Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeToken, Ref: "stub:ref"}})
+	putAccount(t, account.Account{Name: "acc-ref", Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeToken, Ref: "stub:ref"}, Models: []string{"*"}})
 	if err := writeFailoverDefaults(root, failoverDefaults{Failover: "on", Accounts: []string{"acc-ref"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -449,11 +449,11 @@ func TestFailoverGoesBackWhenTheNewAccountCannotAnswer(t *testing.T) {
 }
 
 // The way back names the session's own model, also from an account of another
-// kind, where the resume named none.
+// kind.
 func TestFailoverBackFromAnotherKindKeepsTheModel(t *testing.T) {
 	root, out := failoverE2E(t, "tok-a")
 	putAccount(t, account.Account{Name: "trusted", Provider: account.Gateway, BaseURL: "https://gw.example.com/v1", ClaudeLoginTrusted: true,
-		Auth: account.Auth{Kind: account.ClaudeToken, Value: "tok-g"}})
+		Auth: account.Auth{Kind: account.ClaudeToken, Value: "tok-g"}, Models: []string{"claude-*"}})
 	if err := writeFailoverDefaults(root, failoverDefaults{Failover: "on", Accounts: []string{"trusted (any provider)"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestFailoverBackFromAnotherKindKeepsTheModel(t *testing.T) {
 	msg := captureStderr(t, func() { err = runRun(nil, []string{"--account", "acc-a", "alpha"}) })
 	runs := standInRuns(t, out)
 	if err != nil || len(runs) != 1 || runs[0].token != "tok-a" || strings.Join(runs[0].args, " ") != "--resume "+failSID+" --model claude-opus-5-5" ||
-		!strings.Contains(msg, "trusted cannot use the model the session got there") {
+		!strings.Contains(msg, "trusted cannot use the session's model, claude-opus-5-5") {
 		t.Fatalf("%v %+v\n%s", err, runs, msg)
 	}
 }
@@ -1185,7 +1185,7 @@ func TestFailoverCheck(t *testing.T) {
 	tokenAccount(t, "acc-a", "a")
 	tokenAccount(t, "acc-b", "b")
 	tokenAccount(t, "acc-c", "c")
-	putAccount(t, account.Account{Name: "router", Provider: account.Gateway, BaseURL: "http://localhost:4000/v1", Auth: account.Auth{Kind: account.None}})
+	putAccount(t, account.Account{Name: "router", Provider: account.Gateway, BaseURL: "http://localhost:4000/v1", Auth: account.Auth{Kind: account.None}, Models: []string{"claude-*"}})
 	putAccount(t, account.Account{Name: "router2", Provider: account.Gateway, BaseURL: "http://localhost:5000/v1", Auth: account.Auth{Kind: account.None}})
 	putAccount(t, account.Account{Name: "trusted", Provider: account.Gateway, BaseURL: "https://gw.example.com/v1", ClaudeLoginTrusted: true,
 		Auth: account.Auth{Kind: account.ClaudeToken, Value: "t"}})
@@ -1255,7 +1255,7 @@ func TestFailoverCheck(t *testing.T) {
 			}
 		}
 	})
-	t.Run("kinds by address; no model across kinds", func(t *testing.T) {
+	t.Run("kinds by address; the session's model across kinds", func(t *testing.T) {
 		fastFailover(t, 0, 30*time.Minute)
 		dir, _, _ := writeWatched(t, failSID, "interactive", "idle", me, meStart, far, now, "seven_day", 1000)
 		w := newFailoverWatch(t, "router", "router2")
@@ -1265,7 +1265,7 @@ func TestFailoverCheck(t *testing.T) {
 		}
 		w = newFailoverWatch(t, "acc-a", "router (any provider)")
 		w.configDir = dir
-		if c := w.check(me); c == nil || c.sw.To != "router" || c.sw.model != "" {
+		if c := w.check(me); c == nil || c.sw.To != "router" || c.sw.model != "claude-opus-5-5" {
 			t.Fatalf("a marked entry of another kind: %+v", c)
 		}
 	})
@@ -1278,8 +1278,8 @@ func TestFailoverCheck(t *testing.T) {
 		}
 		w := newFailoverWatch(t, "acc-a", "acc-b")
 		w.configDir = dir
-		if c := w.check(me); c == nil || c.sw.model != "" {
-			t.Fatalf("model: %+v", c)
+		if c := w.check(me); c != nil || !strings.Contains(notes(w), "the session's model is not known") {
+			t.Fatalf("model: %+v %v", c, w.episode.notes)
 		}
 	})
 	t.Run("refusals and caps say why, once", func(t *testing.T) {
@@ -1458,11 +1458,11 @@ func TestFailoverCheck(t *testing.T) {
 	t.Run("each account once per episode", func(t *testing.T) {
 		w := newFailoverWatch(t, "acc-a", "acc-b", "acc-c")
 		w.episode.tried["acc-b"] = true
-		if to, _ := w.pick(""); to != "acc-c" {
+		if to, _ := w.pick("", "claude-opus-5-5"); to != "acc-c" {
 			t.Fatalf("picked %q", to)
 		}
 		w.episode.tried["acc-c"] = true
-		if to, why := w.pick(""); to != "" || !strings.Contains(why, "every listed account was tried") {
+		if to, why := w.pick("", "claude-opus-5-5"); to != "" || !strings.Contains(why, "acc-b was tried already; acc-c was tried already") {
 			t.Fatalf("picked %q: %s", to, why)
 		}
 	})
@@ -1893,7 +1893,7 @@ func TestFailoverSkipsAccountsFullByUsage(t *testing.T) {
 	tokenAccount(t, "acc-c", "c")
 	// A named account on the Claude login: its figure is the login's
 	// (machine, for a shared playbook), not under its own name.
-	putAccount(t, account.Account{Name: "acc-login", Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeLogin}})
+	putAccount(t, account.Account{Name: "acc-login", Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeLogin}, Models: []string{"*"}})
 	if err := writeFailoverDefaults(root, failoverDefaults{Failover: "on", Accounts: []string{"acc-b", "acc-login", "acc-c"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1926,7 +1926,7 @@ func TestFailoverSkipsAccountsFullByUsage(t *testing.T) {
 		t.Fatalf("full: %v", full)
 	}
 	w.canRunOn = nil
-	if to, why := w.pick(""); to != "acc-c" {
+	if to, why := w.pick("", "claude-opus-5-5"); to != "acc-c" {
 		t.Fatalf("picked %q: %s", to, why)
 	}
 }

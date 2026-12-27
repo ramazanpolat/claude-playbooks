@@ -23,6 +23,11 @@ the next listed account by itself:
   Each is tried at most once, and only one the playbook may run on. Another
   kind of account (a Claude login moving to a gateway) only when it is listed
   as `'<name> (any provider)'`.
+- **Only where the model is.** Each account's `models` lists the models it has,
+  `*` for any part of an id. A session moves only to an account that has its
+  model, and keeps that model. An account with no list is passed over, and
+  `EXPLAIN` names it. The machine's own login has no account: its list is
+  DEFAULTS' `machine_models`.
 - **Off unless turned on.** DEFAULTS turns it on for every playbook that
   inherits it. A playbook says `failover = 'on'` or `'off'` for itself, and
   `--failover` / `--no-failover` decide for one launch.

@@ -167,6 +167,9 @@ func (m *Model) detail(o obj, w int, full bool) []string {
 			f += ", to " + strings.Join(d.FailoverAccounts, ", then ")
 		}
 		s.kv("Failover", f)
+		if d.MachineModels != nil {
+			s.kv("Machine models", usableModels(d.MachineModels))
+		}
 	case kGroup:
 		s.add(m.th.strong(o.id), "", m.th.dim("Folded. enter opens it."))
 	case kLog:
@@ -408,6 +411,7 @@ func (m *Model) accountDetail(s *sheet, name string, full bool, most int) {
 		for _, k := range slots {
 			s.kv(strings.ReplaceAll(k, "_", " "), a.Models[k])
 		}
+		s.kv("Usable models", usableModels(a.UsableModels))
 		if a.Access == "listed" {
 			s.kv("Access", "only playbooks that name it")
 		}
@@ -416,4 +420,13 @@ func (m *Model) accountDetail(s *sheet, name string, full bool, most int) {
 	if ss := m.st.sessionsOn(name); len(ss) > 0 {
 		s.list(ss, most)
 	}
+}
+
+// usableModels is a models list as the detail shows it: no list is not
+// known, an empty one is none.
+func usableModels(list []string) string {
+	if list == nil {
+		return "not known"
+	}
+	return orWord(strings.Join(list, ", "), "none")
 }

@@ -9,13 +9,13 @@
                       ╭──────────────────────────────────────────────────────────────────────────╮
                       │  New account                                                             │
                       │  The credential is a reference, such as keychain:name; its value stays   │n from keychain:home
-                      │  there.                                                                  │ names it
-                      │                                                                          │
+                      │  there.                                                                  │
+                      │                                                                          │ names it
                       │  ▌ Name         ▏                                                        │
-                      │    Provider     [anthropic] gateway                                      │                  54s
-                      │    Address      a gateway's URL                                          │                  28m
-                      │    Credential   [claude token] auth token  api key  claude login  none   │                   3d
-                      │    Reference                                                             │
+                      │    Provider     [anthropic] gateway                                      │
+                      │    Address      a gateway's URL                                          │                  54s
+                      │    Credential   [claude token] auth token  api key  claude login  none   │                  28m
+                      │    Reference                                                             │                   3d
                       │    Model        the provider's name for it; may be empty                 │
                       │    Description                                                           │
                       │                                                                          │

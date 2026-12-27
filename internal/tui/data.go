@@ -271,6 +271,7 @@ type Account struct {
 	AuthPlaintext bool              `json:"auth_plaintext"`
 	Access        string            `json:"access"`
 	Models        map[string]string `json:"models"`
+	UsableModels  []string          `json:"usable_models"`
 	UsedBy        []string          `json:"used_by"`
 	Default       bool              `json:"default"`
 }
@@ -292,6 +293,7 @@ type Defaults struct {
 	Account          *string  `json:"account"`
 	Failover         string   `json:"failover"`
 	FailoverAccounts []string `json:"failover_accounts"`
+	MachineModels    []string `json:"machine_models"`
 }
 
 type Explain struct {

@@ -103,7 +103,10 @@ type Account struct {
 	SonnetModel        string `toml:"sonnet_model,omitempty"`
 	HaikuModel         string `toml:"haiku_model,omitempty"`
 	FableModel         string `toml:"fable_model,omitempty"`
-	Auth               Auth   `toml:"auth"`
+	// Models are the models usable on the account, as patterns (models.go):
+	// nil is not known, an empty list is none.
+	Models []string `toml:"models,omitempty"`
+	Auth   Auth     `toml:"auth"`
 	// Headers are extra request headers, name -> secret reference
 	// (headers.go).
 	Headers map[string]string `toml:"headers,omitempty"`
@@ -340,6 +343,11 @@ func (a *Account) Validate() error {
 	if a.ClaudeLoginTrusted && a.Provider != Gateway {
 		return errors.New("claude_login_trusted applies to a gateway account only")
 	}
+	for _, p := range a.Models {
+		if err := CheckModelPattern(p); err != nil {
+			return fmt.Errorf("models: %w", err)
+		}
+	}
 	if err := a.validatePicker(); err != nil {
 		return err
 	}
@@ -498,6 +506,9 @@ func Write(dir string, a *Account) error {
 	}
 	for _, k := range ModelKeys {
 		line(k, a.ModelOf(k))
+	}
+	if a.Models != nil {
+		b.WriteString("models = " + QuoteModels(a.Models) + "\n")
 	}
 	b.WriteString("\n[auth]\n")
 	line("kind", a.Auth.Kind)

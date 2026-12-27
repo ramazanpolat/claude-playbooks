@@ -118,6 +118,7 @@ status line, model and `/model` picker, skills) and applies to any playbook or t
 cpb SHOW SESSIONS                                  # live sessions in every playbook: account, who is at a usage limit
 cpb SHOW USAGE                                     # each account: how much of its 5-hour and weekly allowance is used
 cpb run --label task=review work                   # a label for this session: SHOW SESSIONS and the status line show it
+cpb "ALTER ACCOUNT claude-home SET models = ['claude-*']"   # the models it has: a session moves only where its own model is
 cpb "ALTER DEFAULTS SET failover = 'on', failover_accounts = ['claude-work', 'claude-home']"   # at a usage limit, a session moves on by itself
 cpb run work --continue                            # this folder's latest, in its playbook; never one live elsewhere
 cpb tui                                            # live sessions, usage per account, and every change with its plan first

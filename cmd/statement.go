@@ -443,6 +443,9 @@ func defaultsStatement(r *stmtRun, st *grammar.Stmt) error {
 	failoverSame := true
 	if len(failoverClauses) > 0 {
 		cur, err := readFailoverDefaults(root)
+		if r.dry != nil && r.dry.defaultsFailover != nil {
+			cur = *r.dry.defaultsFailover
+		}
 		if err != nil {
 			return fmt.Errorf("DEFAULTS' failover settings cannot be read: %w", err)
 		}
@@ -498,6 +501,9 @@ func defaultsStatement(r *stmtRun, st *grammar.Stmt) error {
 		}
 		if !pickerSame {
 			r.recordDefaultsPicker(picker)
+		}
+		if !failoverSame && r.dry != nil {
+			r.dry.defaultsFailover = &failoverNew
 		}
 		return nil
 	}

@@ -11,8 +11,11 @@ the same terminal and folder.
 cpb ALTER DEFAULTS SET failover = 'on', failover_accounts = ['claude-work', 'claude-home']
 cpb EXPLAIN PLAYBOOK reviewer
 ...
-Failover: on (DEFAULTS); at a usage limit, the session moves to claude-work, claude-home
+Failover: on (DEFAULTS); at a usage limit, the session moves to claude-work, claude-home; no session moves to claude-work or claude-home while its models are not known: ...
 ```
+
+Then say which models each account has (next section): until you do, no
+session moves there.
 
 - **For every playbook** that does not say otherwise: `ALTER DEFAULTS SET
   failover = 'on'`.
@@ -30,6 +33,37 @@ Failover: on (DEFAULTS); at a usage limit, the session moves to claude-work, cla
     a gateway only to a gateway at the same address. To cross, list the
     account as
     `'router (any provider)'`.
+
+## Say which models each account has
+
+Not every account has every model. A session moves only to an account that has
+its model, and always goes on with that same model. cpb does not ask the
+provider: you say it, once per account.
+
+```
+cpb "ALTER ACCOUNT claude-work SET models = ['claude-*']"
+cpb "ALTER ACCOUNT claude-home SET models = ['claude-opus-*', 'claude-sonnet-*']"
+cpb "ALTER DEFAULTS SET machine_models = ['claude-opus-*']"   # machine, this machine's own login
+```
+
+- **The list is closed.** `*` stands for any part of a model id. A model that
+  matches no entry is not usable there. `[1m]` is left out: `claude-opus-*`
+  holds `claude-opus-5-5[1m]` too.
+- **No list means not known**, and no session moves there. `cpb EXPLAIN PLAYBOOK`
+  and the launch name the accounts without one. `RESET models` (or
+  `machine_models`) goes back to that.
+- **An empty list, `[]`, means nothing is usable there.**
+- **A gateway too.** With `(any provider)`, the list holds the ids the gateway
+  takes. The session's id is passed on unchanged, so it must be one of them.
+- **The session's model** is the one that answered last. After a `/model` that
+  nothing has answered yet, it is still the one before.
+
+With a session on an Opus model, `claude-home` above can take it. With one on
+another model it cannot, and the session stays, with one line saying why:
+
+```
+cpb: did not switch accounts at the weekly limit, resets Fri 13 Nov 16:00: no listed account can take the session's model, claude-haiku-5-5 (claude-home cannot use it)
+```
 
 ## When it moves a session
 
@@ -62,8 +96,8 @@ it up.
 ## What to know
 
 - **Never twice.** Each account is tried once per episode, and at most three
-  switches happen in five hours. When none is left, cpb says so and leaves
-  the session to wait for its reset.
+  switches happen in five hours. When none is left, cpb says why for each and
+  leaves the session to wait for its reset.
 - **Cost.** The new account reads the whole context again, with no cache.
   `ALTER DEFAULTS SET failover_max_context = 400000` stops a switch above that
   size. There is no cap by default.
@@ -78,8 +112,8 @@ it up.
   it came from, and the summary says it did not move. If that fails too,
   cpb says nothing runs the session and prints the command that resumes it
   by hand.
-- **If the new account cannot answer.** An account may not have the session's
-  model, or its credential may be refused: every message then gets an error.
+- **If the new account cannot answer.** Its `models` list may be wrong, or its
+  credential may be refused: every message then gets an error.
   When nothing has answered the session there and it stops at that error for
   two minutes, cpb takes it back to the account it came from and says which
   account and model it was. A `/model` or a message after the error stops

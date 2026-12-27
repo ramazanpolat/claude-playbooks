@@ -186,7 +186,8 @@ defaults-clause := set-clause
             | RESET secret_helper
             | SET failover = 'off' | 'on', failover_accounts = ['<account>', ...],
                   failover_max_context = <tokens>   account failover (see Account failover)
-            | RESET failover, failover_accounts, failover_max_context
+            | SET machine_models = ['<model>', ...]   the models of the machine's own login
+            | RESET failover, failover_accounts, failover_max_context, machine_models
             | SET label_vars = ['<NAME>', ...]   launch labels from the environment
                                            (see Session labels)
             | RESET label_vars
