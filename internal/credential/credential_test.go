@@ -80,6 +80,24 @@ func TestHeaderValue(t *testing.T) {
 	}
 }
 
+// A Basic value is the base64 of user:password however short the two are;
+// a word after "Basic" is none.
+func TestShortBasicPair(t *testing.T) {
+	for _, pair := range []string{"x:x", "a:bc", "ab:", "me:pw"} {
+		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding} {
+			v := "Basic " + enc.EncodeToString([]byte(pair))
+			if Shape(v) != "an Authorization value" || !HeaderValue(v) || !Literal("HEADERS", v) {
+				t.Errorf("%q (%s) is not taken for a credential", v, pair)
+			}
+		}
+	}
+	for _, v := range []string{"Basic plan", "basic auth", "Basic tier", "basic mode", "Basic setup", "basic usage only", "Basic Auth", "basic TLS1", "Basic HTTP auth"} {
+		if Shape(v) != "" || HeaderValue(v) {
+			t.Errorf("%q is taken for a credential", v)
+		}
+	}
+}
+
 // What is no known shape is a setting, however long: it is stored without
 // AS PLAINTEXT and shown.
 func TestShapeLeavesSettingsAlone(t *testing.T) {

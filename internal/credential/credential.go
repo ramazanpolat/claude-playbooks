@@ -108,7 +108,7 @@ var shapes = []struct {
 	{kind: "an npm token", start: `npm_`, rest: `[A-Za-z0-9]{20,}`},
 	{kind: "a JSON web token", start: `eyJ`, rest: `[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`},
 	{kind: "an Authorization value", start: `(?i:bearer) `, rest: `[A-Za-z0-9._~+/=-]{20,}`, check: random},
-	{kind: "an Authorization value", start: `(?i:basic) `, rest: `[A-Za-z0-9+/]{8,}`, check: basicAuth},
+	{kind: "an Authorization value", start: `(?i:basic) `, rest: `[A-Za-z0-9+/]{4,}`, check: basicAuth},
 }
 
 // random reports whether a match holds a part no one would type as a word:
