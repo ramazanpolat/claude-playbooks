@@ -32,12 +32,16 @@ func fastFailover(t *testing.T, quiet, minWait time.Duration) {
 
 func tokenAccount(t *testing.T, name, token string) {
 	t.Helper()
-	putAccount(t, account.Account{Name: name, Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeToken, Value: token}})
+	putAccount(t, account.Account{Name: name, Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeToken, Value: token}, Models: []string{"*"}})
 }
 
 const failSID = "11111111-2222-4333-8444-555555555555"
 
-// standIn is a stand-in claude. A resumed launch whose token is in
+// standIn is a stand-in claude. A first launch runs FAKE_AT_START, for what
+// changes while a session runs. A resumed launch whose token is in
+// FAKE_REFUSED_TOKENS writes what Claude Code does when the account cannot
+// answer (the prompt, then an error line of kind FAKE_REFUSAL) and waits. A
+// resumed launch whose token is in
 // FAKE_FAIL_TOKENS fails at once, writing nothing; one in
 // FAKE_WRITE_FAIL_TOKENS writes a line to the transcript, then fails. A
 // first launch, and a resumed one whose token is not in FAKE_OK_TOKENS,
@@ -52,6 +56,7 @@ const failSID = "11111111-2222-4333-8444-555555555555"
 const standIn = `#!/bin/sh
 tok="$CLAUDE_CODE_OAUTH_TOKEN"
 for a in "$@"; do [ "$a" = --resume ] && resumed=1; done
+[ -z "$resumed" ] && [ -n "$FAKE_AT_START" ] && sh -c "$FAKE_AT_START"
 dir="${FAKE_SESSION_DIR:-$(pwd -P)}"
 enc=$(printf %s "$dir" | sed 's/[^A-Za-z0-9]/-/g')
 t="$CLAUDE_CONFIG_DIR/projects/$enc/$FAKE_SID.jsonl"
@@ -65,6 +70,7 @@ if [ -n "$resumed" ]; then
     sleep 0.5; rm -f "$CLAUDE_CONFIG_DIR/sessions/$$.json"; exit 1;;
   esac
   case " $FAKE_OK_TOKENS " in *" $tok "*) ok=1;; esac
+  case " $FAKE_REFUSED_TOKENS " in *" $tok "*) refused=1;; esac
 fi
 if [ -n "$ok" ]; then
   { printf '%s|%s|' "$tok" "$(pwd -P)"; for a in "$@"; do printf '%s\037' "$a"; done; printf '\036'; } >> "$FAKE_OUT.log"
@@ -76,7 +82,12 @@ mkdir -p "$CLAUDE_CONFIG_DIR/projects/$enc" "$CLAUDE_CONFIG_DIR/sessions"
 if [ -r "/proc/$$/stat" ]; then st=$(sed 's/.*) //' "/proc/$$/stat" | awk '{print $20}'); else st=$(TZ=UTC LC_ALL=C ps -o lstart= -p $$ | awk '{$1=$1; print}'); fi
 sleep 1
 ts=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+if [ -n "$refused" ]; then
+  printf '{"type":"user","cwd":"%s","timestamp":"%s","message":{"role":"user","content":"continue"}}\n{"type":"assistant","cwd":"%s","timestamp":"%s","isApiErrorMessage":true,"error":"%s","apiErrorStatus":404,"message":{"model":"<synthetic>"}}\n{"type":"last-prompt"}\n' "$dir" "$ts" "$dir" "$ts" "$FAKE_REFUSAL" >> "$t"
+  [ -n "$FAKE_AT_REFUSAL" ] && sh -c "$FAKE_AT_REFUSAL"
+else
 printf '{"type":"assistant","cwd":"%s","timestamp":"%s","message":{"model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":300000,"cache_creation_input_tokens":2000}}}\n{"type":"assistant","cwd":"%s","timestamp":"%s","isApiErrorMessage":true,"error":"rate_limit","message":{"model":"<synthetic>"},"quotaLimits":{"status":"rejected","rateLimitType":"seven_day","resetsAt":%s}}\n' "$dir" "$ts" "$dir" "$ts" "$FAKE_RESETS" >> "$t"
+fi
 sf="$CLAUDE_CONFIG_DIR/sessions/$$.json"
 [ -n "$FAKE_NO_PROCSTART" ] && st=""
 printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":1,"procStart":"%s","kind":"interactive","status":"idle"}' $$ "$FAKE_SID" "$(pwd -P)" "$st" > "$sf"
@@ -111,6 +122,10 @@ func failoverStage(t *testing.T, root, okTokens string) (out string) {
 	t.Setenv("FAKE_IGNORE_TERM", "")
 	t.Setenv("FAKE_NO_PROCSTART", "")
 	t.Setenv("FAKE_WAIT", "")
+	t.Setenv("FAKE_AT_START", "")
+	t.Setenv("FAKE_REFUSED_TOKENS", "")
+	t.Setenv("FAKE_AT_REFUSAL", "")
+	t.Setenv("FAKE_REFUSAL", "model_not_found")
 	t.Setenv("FAKE_RESETS", strconv.FormatInt(time.Now().Add(2*time.Hour).Unix(), 10))
 	return out
 }
@@ -254,7 +269,7 @@ func TestFailoverFallsBackWhenTheNewAccountFails(t *testing.T) {
 	fakeProcs(t, nil)
 	fastFailover(t, 0, time.Minute)
 	tokenAccount(t, "acc-a", "tok-a")
-	putAccount(t, account.Account{Name: "acc-ref", Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeToken, Ref: "stub:ref"}})
+	putAccount(t, account.Account{Name: "acc-ref", Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeToken, Ref: "stub:ref"}, Models: []string{"*"}})
 	if err := writeFailoverDefaults(root, failoverDefaults{Failover: "on", Accounts: []string{"acc-ref"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -330,6 +345,301 @@ func TestFailoverRelativeLaunchPaths(t *testing.T) {
 	}
 	if runs := standInRuns(t, out); len(runs) != 1 || runs[0].token != "tok-b" || runs[0].pwd != session || strings.Contains(msg, "could not resume") {
 		t.Fatalf("runs: %+v\n%s", runs, msg)
+	}
+}
+
+// The settings that decide a move are read when it is due, not only when the
+// session was launched: failover turned off while the session runs, in
+// DEFAULTS or by the playbook, and an account taken off the list, leave the
+// session where it is, and one line says why. What outranks DEFAULTS at a
+// launch, --failover and the playbook's own 'on', still does.
+func TestFailoverReadsItsSettingsAtTheMove(t *testing.T) {
+	const noMove = "cpb: did not switch accounts at the weekly limit, "
+	for _, c := range []struct {
+		name     string
+		flag     string
+		playbook string
+		after    failoverDefaults
+		pbAfter  string
+		why      string // "" when the session moves
+	}{
+		{name: "DEFAULTS off", after: failoverDefaults{Failover: "off", Accounts: []string{"acc-b"}}, why: "failover is off now (DEFAULTS)"},
+		{name: "DEFAULTS reset", after: failoverDefaults{Accounts: []string{"acc-b"}}, why: "failover is off now (the default)"},
+		{name: "playbook off", after: failoverDefaults{Failover: "on", Accounts: []string{"acc-b"}}, pbAfter: "off", why: "failover is off now (the playbook's failover)"},
+		{name: "account off the list", after: failoverDefaults{Failover: "on"}, why: "no account is listed"},
+		{name: "--failover, DEFAULTS off", flag: "--failover", after: failoverDefaults{Failover: "off", Accounts: []string{"acc-b"}}},
+		{name: "playbook on, DEFAULTS off", playbook: "on", after: failoverDefaults{Failover: "off", Accounts: []string{"acc-b"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, out := failoverE2E(t, "tok-b")
+			writePlaybook(t, root, "alpha", &manifest.Manifest{Launcher: "al", Failover: c.playbook})
+			work, _ := filepath.EvalSymlinks(t.TempDir())
+			t.Chdir(work)
+			next := t.TempDir()
+			if err := writeFailoverDefaults(next, c.after); err != nil {
+				t.Fatal(err)
+			}
+			at := fmt.Sprintf("cp %q %q", failoverDefaultsPath(next), failoverDefaultsPath(root))
+			if c.pbAfter != "" {
+				at += fmt.Sprintf("; echo 'failover = %q' >> %q", c.pbAfter, filepath.Join(root, "alpha", manifest.FileName))
+			}
+			t.Setenv("FAKE_AT_START", at)
+			t.Setenv("FAKE_WAIT", "20")
+			args := []string{"--account", "acc-a", "alpha"}
+			if c.flag != "" {
+				args = append([]string{c.flag}, args...)
+			}
+			var err error
+			msg := captureStderr(t, func() { err = runRun(nil, args) })
+			runs := standInRuns(t, out)
+			if c.why == "" {
+				if err != nil || len(runs) != 1 || runs[0].token != "tok-b" {
+					t.Fatalf("did not move: %v %+v\n%s", err, runs, msg)
+				}
+				return
+			}
+			if len(runs) != 0 || strings.Contains(msg, "resuming this session") {
+				t.Fatalf("moved: %+v\n%s", runs, msg)
+			}
+			if strings.Count(msg, noMove) != 1 || !strings.Contains(msg, c.why) {
+				t.Fatalf("no line saying why (%s):\n%s", c.why, msg)
+			}
+		})
+	}
+}
+
+// A session whose first reply on the new account is that account's own
+// refusal (no such model there, its credential refused) did not move: it goes
+// back to the account it came from, with no prompt and its own model, the
+// record says failed, and one line says which account, which model and what
+// to do.
+func TestFailoverGoesBackWhenTheNewAccountCannotAnswer(t *testing.T) {
+	for kind, why := range map[string]string{
+		"model_not_found":       "acc-b cannot use the session's model, claude-opus-5-5",
+		"authentication_failed": "acc-b's credential was refused",
+	} {
+		t.Run(kind, func(t *testing.T) {
+			_, out := failoverE2E(t, "tok-a")
+			work, _ := filepath.EvalSymlinks(t.TempDir())
+			t.Setenv("FAKE_REFUSED_TOKENS", "tok-b")
+			t.Setenv("FAKE_REFUSAL", kind)
+			t.Setenv("FAKE_WAIT", "50")
+			t.Chdir(work)
+			var err error
+			msg := captureStderr(t, func() { err = runRun(nil, []string{"--account", "acc-a", "alpha"}) })
+			if err != nil {
+				t.Fatalf("%v\n%s", err, msg)
+			}
+			runs := standInRuns(t, out)
+			if len(runs) != 1 || runs[0].token != "tok-a" || strings.Join(runs[0].args, " ") != "--resume "+failSID+" --model claude-opus-5-5" {
+				t.Fatalf("the way back: %+v\n%s", runs, msg)
+			}
+			if rec := standInRecord(t, out); len(rec.Switches) != 1 || rec.Switches[0].Outcome != "failed" {
+				t.Fatalf("record switches: %+v", rec.Switches)
+			}
+			if !strings.Contains(msg, "cpb: this session cannot answer on acc-b ("+why) || !strings.Contains(msg, "resuming it on acc-a instead") ||
+				!strings.Contains(msg, "could not move from acc-a to acc-b, and stayed on acc-a") || strings.Contains(msg, "moved from acc-a to acc-b") {
+				t.Fatalf("stderr:\n%s", msg)
+			}
+			if model := kind == "model_not_found"; strings.Contains(msg, "--account acc-b --model") != model {
+				t.Fatalf("what to do:\n%s", msg)
+			}
+		})
+	}
+}
+
+// The way back names the session's own model, also from an account of another
+// kind.
+func TestFailoverBackFromAnotherKindKeepsTheModel(t *testing.T) {
+	root, out := failoverE2E(t, "tok-a")
+	putAccount(t, account.Account{Name: "trusted", Provider: account.Gateway, BaseURL: "https://gw.example.com/v1", ClaudeLoginTrusted: true,
+		Auth: account.Auth{Kind: account.ClaudeToken, Value: "tok-g"}, Models: []string{"claude-*"}})
+	if err := writeFailoverDefaults(root, failoverDefaults{Failover: "on", Accounts: []string{"trusted (any provider)"}}); err != nil {
+		t.Fatal(err)
+	}
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	t.Setenv("FAKE_REFUSED_TOKENS", "tok-g")
+	t.Setenv("FAKE_WAIT", "50")
+	t.Chdir(work)
+	var err error
+	msg := captureStderr(t, func() { err = runRun(nil, []string{"--account", "acc-a", "alpha"}) })
+	runs := standInRuns(t, out)
+	if err != nil || len(runs) != 1 || runs[0].token != "tok-a" || strings.Join(runs[0].args, " ") != "--resume "+failSID+" --model claude-opus-5-5" ||
+		!strings.Contains(msg, "trusted cannot use the session's model, claude-opus-5-5") {
+		t.Fatalf("%v %+v\n%s", err, runs, msg)
+	}
+}
+
+// Back on its account, the session meets the limit again with the next
+// message, and moves to the next listed account, never again to the one that
+// could not answer.
+func TestFailoverAfterARefusalNeverGoesThereAgain(t *testing.T) {
+	root, out := failoverE2E(t, "tok-c")
+	tokenAccount(t, "acc-c", "tok-c")
+	if err := writeFailoverDefaults(root, failoverDefaults{Failover: "on", Accounts: []string{"acc-b", "acc-c"}}); err != nil {
+		t.Fatal(err)
+	}
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	t.Setenv("FAKE_REFUSED_TOKENS", "tok-b")
+	t.Setenv("FAKE_WAIT", "50")
+	t.Chdir(work)
+	var err error
+	msg := captureStderr(t, func() { err = runRun(nil, []string{"--account", "acc-a", "alpha"}) })
+	if runs := standInRuns(t, out); err != nil || len(runs) != 1 || runs[0].token != "tok-c" {
+		t.Fatalf("%v %+v\n%s", err, runs, msg)
+	}
+	sw := standInRecord(t, out).Switches
+	if len(sw) != 2 || sw[0].To != "acc-b" || sw[0].Outcome != "failed" || sw[1].From != "acc-a" || sw[1].To != "acc-c" || sw[1].Outcome != "moved" {
+		t.Fatalf("record switches: %+v", sw)
+	}
+	if strings.Count(msg, "resuming this session on acc-b") != 1 {
+		t.Fatalf("stderr:\n%s", msg)
+	}
+}
+
+// When the way back does not run the session either, nothing runs it, and
+// cpb says so with the command that resumes it.
+func TestFailoverRefusedAndNoWayBack(t *testing.T) {
+	_, _ = failoverE2E(t, "")
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	t.Setenv("FAKE_REFUSED_TOKENS", "tok-b")
+	t.Setenv("FAKE_FAIL_TOKENS", "tok-a")
+	t.Setenv("FAKE_WAIT", "50")
+	t.Chdir(work)
+	var err error
+	msg := captureStderr(t, func() { err = runRun(nil, []string{"--account", "acc-a", "alpha"}) })
+	if err == nil || !strings.Contains(msg, "nothing runs it now") || !strings.Contains(msg, "to resume it by hand:") || strings.Contains(msg, "stayed on acc-a") {
+		t.Fatalf("%v\n%s", err, msg)
+	}
+}
+
+// Failover turned off by the time the refusal is seen: the way back is a
+// move too, so it is not made, and cpb says the session cannot answer there.
+func TestFailoverRefusedWithFailoverOffByThen(t *testing.T) {
+	root, out := failoverE2E(t, "tok-a")
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	next := t.TempDir()
+	if err := writeFailoverDefaults(next, failoverDefaults{Failover: "off", Accounts: []string{"acc-b"}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_REFUSED_TOKENS", "tok-b")
+	t.Setenv("FAKE_AT_REFUSAL", fmt.Sprintf("cp %q %q", failoverDefaultsPath(next), failoverDefaultsPath(root)))
+	t.Setenv("FAKE_WAIT", "20")
+	t.Chdir(work)
+	msg := captureStderr(t, func() { _ = runRun(nil, []string{"--account", "acc-a", "alpha"}) })
+	if runs := standInRuns(t, out); len(runs) != 0 {
+		t.Fatalf("went back: %+v\n%s", runs, msg)
+	}
+	if strings.Count(msg, "cpb: this session cannot answer on acc-b (") != 1 || !strings.Contains(msg, "failover is off now (DEFAULTS)") {
+		t.Fatalf("stderr:\n%s", msg)
+	}
+}
+
+// refusalSince reads only what follows the move, and takes a refusal only as
+// the last thing said: an answer settles the move, and a message or a command
+// after the refusal means a person went on.
+func TestRefusalSince(t *testing.T) {
+	const (
+		user     = `{"type":"user","message":{"content":"x"}}` + "\n"
+		answer   = `{"type":"assistant","message":{"model":"claude-opus-5-5"}}` + "\n"
+		noModel  = `{"type":"assistant","isApiErrorMessage":true,"error":"model_not_found","message":{"model":"<synthetic>"}}` + "\n"
+		noLogin  = `{"type":"assistant","isApiErrorMessage":true,"error":"authentication_failed","message":{"model":"<synthetic>"}}` + "\n"
+		limited  = `{"type":"assistant","isApiErrorMessage":true,"error":"rate_limit","message":{"model":"<synthetic>"}}` + "\n"
+		overload = `{"type":"assistant","isApiErrorMessage":true,"error":"server_error","message":{"model":"<synthetic>"}}` + "\n"
+		filler   = `{"type":"user","isMeta":true}` + "\n" + `{"type":"assistant","message":{"model":"<synthetic>"}}` + "\n" // what a resume writes for a turn cut short
+		command  = `{"type":"system","subtype":"local_command","content":"<command-name>/model</command-name>"}` + "\n"
+		other    = `{"type":"system","subtype":"informational"}` + "\n" + `{"type":"last-prompt"}` + "\n"
+	)
+	blob := `{"type":"api-request-blob","data":"` + strings.Repeat("x", 2*transcriptTailBytes) + `"}` + "\n"
+	for _, c := range []struct {
+		name, before, after, kind string
+		answered                  bool
+	}{
+		{"nothing yet", noModel, user + other, "", false},
+		{"no such model", answer + limited, user + blob + noModel + other, "model_not_found", false},
+		{"credential refused", limited, user + noLogin, "authentication_failed", false},
+		{"refused twice", limited, user + noModel + user + noModel, "model_not_found", false},
+		{"a person went on", limited, user + noModel + other + user, "", false},
+		{"a person ran a command", limited, user + noModel + other + command, "", false},
+		{"a resume's own lines first", limited, filler + user + noModel + other, "model_not_found", false},
+		{"a resume's own lines only", limited, filler + user, "", false},
+		{"answered", limited, user + answer, "", true},
+		{"answered after another model", limited, user + noModel + command + user + answer, "", true},
+		{"answered, then refused", limited, user + answer + user + noModel, "", true},
+		{"a limit", limited, user + limited, "", false},
+		{"an error that passes", limited, user + overload, "", false},
+		{"cut line", limited, user + noModel[:40], "", false},
+		{"unknown shapes", limited, "7\n" + `{"type":5,"error":[]}` + "\n" + `{"type":"assistant","isApiErrorMessage":"yes","error":7}` + "\n", "", true},
+	} {
+		p := filepath.Join(t.TempDir(), "t.jsonl")
+		if err := os.WriteFile(p, []byte(c.before+c.after), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if kind, answered := refusalSince(p, int64(len(c.before))); kind != c.kind || answered != c.answered {
+			t.Errorf("%s: %q %v, want %q %v", c.name, kind, answered, c.kind, c.answered)
+		}
+	}
+}
+
+// What follows a refusal decides, once the session is quiet: a message that is
+// refused too still takes it back, whoever wrote it; a message or a /model
+// with nothing after it leaves it where it is, for now; an answer settles the
+// move, and a later refusal is not looked at.
+func TestFailoverCheckMoved(t *testing.T) {
+	sandboxDefaultRoot(t)
+	tokenAccount(t, "acc-a", "a")
+	tokenAccount(t, "acc-b", "b")
+	fastFailover(t, 0, 30*time.Minute)
+	me := os.Getpid()
+	meStart := procStartOf(me)
+	if meStart == "" {
+		t.Skip("no process start times here")
+	}
+	const (
+		user    = `{"type":"user","message":{"content":"x"}}` + "\n"
+		command = `{"type":"system","subtype":"local_command"}` + "\n"
+		refused = `{"type":"assistant","isApiErrorMessage":true,"error":"model_not_found","message":{"model":"<synthetic>"}}` + "\n"
+		answer  = `{"type":"assistant","message":{"model":"claude-opus-5-5"}}` + "\n"
+	)
+	for _, c := range []struct {
+		name, after   string
+		back, settled bool
+	}{
+		{"refused", user + refused, true, false},
+		{"a message refused too", user + refused + user + refused, true, false},
+		{"/model, then a message refused too", user + refused + command + user + refused, true, false},
+		{"a message with nothing after it", user + refused + user, false, false},
+		{"/model with nothing after it", user + refused + command, false, false},
+		{"/model, then a message answered", user + refused + command + user + answer, false, true},
+	} {
+		dir, transcript, folder := writeWatched(t, failSID, "interactive", "idle", me, meStart, time.Now().Add(3*time.Hour), time.Now(), "seven_day", 1000)
+		sw := &failoverSwitch{From: "acc-a", To: "acc-b", sessionID: failSID, model: "claude-opus-5-5", folder: folder, transcript: transcript, size: fileSize(transcript)}
+		w := newFailoverWatch(t, "acc-b", "acc-b")
+		w.configDir, w.moved = dir, sw
+		add := func(s string) {
+			t.Helper()
+			b, err := os.ReadFile(transcript)
+			if err == nil {
+				err = os.WriteFile(transcript, append(b, s...), 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		add(c.after)
+		got := w.checkMoved(me)
+		if (got != nil) != c.back || (w.moved == nil) != c.settled || notes(w) != "" {
+			t.Errorf("%s: back %v, settled %v, notes %q", c.name, got != nil, w.moved == nil, notes(w))
+			continue
+		}
+		if got != nil && (got.sw.From != "acc-b" || got.sw.To != "acc-a" || got.sw.undoes != sw) {
+			t.Errorf("%s: %+v", c.name, got.sw)
+		}
+		// The next refusal: it counts, unless an answer has settled the move.
+		add(user + refused)
+		if again := w.checkMoved(me); (again != nil) == c.settled {
+			t.Errorf("%s, then refused: back %v", c.name, again != nil)
+		}
 	}
 }
 
@@ -875,7 +1185,7 @@ func TestFailoverCheck(t *testing.T) {
 	tokenAccount(t, "acc-a", "a")
 	tokenAccount(t, "acc-b", "b")
 	tokenAccount(t, "acc-c", "c")
-	putAccount(t, account.Account{Name: "router", Provider: account.Gateway, BaseURL: "http://localhost:4000/v1", Auth: account.Auth{Kind: account.None}})
+	putAccount(t, account.Account{Name: "router", Provider: account.Gateway, BaseURL: "http://localhost:4000/v1", Auth: account.Auth{Kind: account.None}, Models: []string{"claude-*"}})
 	putAccount(t, account.Account{Name: "router2", Provider: account.Gateway, BaseURL: "http://localhost:5000/v1", Auth: account.Auth{Kind: account.None}})
 	putAccount(t, account.Account{Name: "trusted", Provider: account.Gateway, BaseURL: "https://gw.example.com/v1", ClaudeLoginTrusted: true,
 		Auth: account.Auth{Kind: account.ClaudeToken, Value: "t"}})
@@ -945,7 +1255,7 @@ func TestFailoverCheck(t *testing.T) {
 			}
 		}
 	})
-	t.Run("kinds by address; no model across kinds", func(t *testing.T) {
+	t.Run("kinds by address; the session's model across kinds", func(t *testing.T) {
 		fastFailover(t, 0, 30*time.Minute)
 		dir, _, _ := writeWatched(t, failSID, "interactive", "idle", me, meStart, far, now, "seven_day", 1000)
 		w := newFailoverWatch(t, "router", "router2")
@@ -955,7 +1265,7 @@ func TestFailoverCheck(t *testing.T) {
 		}
 		w = newFailoverWatch(t, "acc-a", "router (any provider)")
 		w.configDir = dir
-		if c := w.check(me); c == nil || c.sw.To != "router" || c.sw.model != "" {
+		if c := w.check(me); c == nil || c.sw.To != "router" || c.sw.model != "claude-opus-5-5" {
 			t.Fatalf("a marked entry of another kind: %+v", c)
 		}
 	})
@@ -968,8 +1278,8 @@ func TestFailoverCheck(t *testing.T) {
 		}
 		w := newFailoverWatch(t, "acc-a", "acc-b")
 		w.configDir = dir
-		if c := w.check(me); c == nil || c.sw.model != "" {
-			t.Fatalf("model: %+v", c)
+		if c := w.check(me); c != nil || !strings.Contains(notes(w), "the session's model is not known") {
+			t.Fatalf("model: %+v %v", c, w.episode.notes)
 		}
 	})
 	t.Run("refusals and caps say why, once", func(t *testing.T) {
@@ -1148,11 +1458,11 @@ func TestFailoverCheck(t *testing.T) {
 	t.Run("each account once per episode", func(t *testing.T) {
 		w := newFailoverWatch(t, "acc-a", "acc-b", "acc-c")
 		w.episode.tried["acc-b"] = true
-		if to, _ := w.pick(""); to != "acc-c" {
+		if to, _ := w.pick("", "claude-opus-5-5"); to != "acc-c" {
 			t.Fatalf("picked %q", to)
 		}
 		w.episode.tried["acc-c"] = true
-		if to, why := w.pick(""); to != "" || !strings.Contains(why, "every listed account was tried") {
+		if to, why := w.pick("", "claude-opus-5-5"); to != "" || !strings.Contains(why, "acc-b was tried already; acc-c was tried already") {
 			t.Fatalf("picked %q: %s", to, why)
 		}
 	})
@@ -1583,7 +1893,7 @@ func TestFailoverSkipsAccountsFullByUsage(t *testing.T) {
 	tokenAccount(t, "acc-c", "c")
 	// A named account on the Claude login: its figure is the login's
 	// (machine, for a shared playbook), not under its own name.
-	putAccount(t, account.Account{Name: "acc-login", Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeLogin}})
+	putAccount(t, account.Account{Name: "acc-login", Provider: account.Anthropic, Auth: account.Auth{Kind: account.ClaudeLogin}, Models: []string{"*"}})
 	if err := writeFailoverDefaults(root, failoverDefaults{Failover: "on", Accounts: []string{"acc-b", "acc-login", "acc-c"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1616,7 +1926,7 @@ func TestFailoverSkipsAccountsFullByUsage(t *testing.T) {
 		t.Fatalf("full: %v", full)
 	}
 	w.canRunOn = nil
-	if to, why := w.pick(""); to != "acc-c" {
+	if to, why := w.pick("", "claude-opus-5-5"); to != "acc-c" {
 		t.Fatalf("picked %q: %s", to, why)
 	}
 }

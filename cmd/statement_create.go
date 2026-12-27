@@ -264,6 +264,9 @@ func createDefaultsBlocks(dir string) (helper, defaults createBlock, err error) 
 	if fd.MaxContext > 0 {
 		fo = append(fo, grammar.Var{Key: "failover_max_context", Value: strconv.FormatInt(fd.MaxContext, 10)})
 	}
+	if fd.MachineModels != nil { // an empty list is a statement of its own
+		fo = append(fo, grammar.Var{Key: "machine_models", Value: strings.Join(fd.MachineModels, ",")})
+	}
 	// DEFAULTS' label_vars, in the same SET; a name a statement would
 	// refuse (a file edited by hand) is left out with a note.
 	lv, err := readLabelVarsDefaults(filepath.Dir(dir))

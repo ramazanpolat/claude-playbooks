@@ -168,7 +168,9 @@ cpb EXPLAIN PLAYBOOK sre                     # Account: work (anthropic, claude_
 - **Models follow the account.** `model` is the default a new session starts
   on; `opus_model`, `sonnet_model`, `haiku_model` and `fable_model` are what
   those aliases mean on this provider. Give a playbook an alias (`SET model =
-  'opus'`) and it stays right on every account.
+  'opus'`) and it stays right on every account. `models` is something else:
+  the list of models the account has, which
+  [failover](account-failover.md#say-which-models-each-account-has) reads.
 - **No Anthropic profile sneaks in.** Claude Code also reads profiles from
   `~/.config/anthropic`; every launch points it at a directory of its own,
   recreated empty each time (anything in it, or a link in its place, is

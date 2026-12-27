@@ -202,6 +202,8 @@ func applyAccountClauses(a *account.Account, clauses []grammar.Clause) ([]string
 					a.ClaudeLoginTrusted = false
 				case "description":
 					a.Description = ""
+				case "models":
+					a.Models = nil
 				case "model_picker.mode":
 					a.Picker.Mode = ""
 				default:
@@ -226,6 +228,10 @@ func applyAccountClauses(a *account.Account, clauses []grammar.Clause) ([]string
 				a.ClaudeLoginTrusted = v.Value == "true"
 			case "description":
 				a.Description = v.Value
+			case "models":
+				a.Models = account.ModelsOf(v.Value)
+				lines = append(lines, "models  "+modelsWord(a.Models))
+				continue
 			case "model_picker.mode":
 				// append is the default: the account stores 'only' or nothing.
 				a.Picker.Mode = v.Value
@@ -529,6 +535,10 @@ type accountJSON struct {
 	Access             string            `json:"access"`
 	ClaudeLoginTrusted bool              `json:"claude_login_trusted"`
 	Models             map[string]string `json:"models"`
+	// UsableModels is the models property, the patterns of the models usable
+	// on the account: null is not known, an empty list is none. (models was
+	// taken by the model keys.)
+	UsableModels []string `json:"usable_models"`
 	// ModelPicker is the account's model picker rows and mode; null for
 	// none.
 	ModelPicker *pickerJSON `json:"model_picker"`
@@ -554,7 +564,7 @@ func describeAccount(a *account.Account, users []string, def bool) accountJSON {
 		BaseURL: optStr(a.BaseURL), Identity: optStr(shownLabel(a.Identity)),
 		Auth: a.Auth.Kind, AuthRef: optStr(a.Auth.Ref), AuthPlaintext: a.Auth.Value != "",
 		Helper: optStr(a.Auth.Helper), Access: account.AccessAny,
-		ClaudeLoginTrusted: a.ClaudeLoginTrusted, Models: map[string]string{},
+		ClaudeLoginTrusted: a.ClaudeLoginTrusted, Models: map[string]string{}, UsableModels: a.Models,
 		Headers: nonNil(a.HeaderNames()), UsedBy: nonNil(users), Default: def,
 		ModelPicker: accountPickerJSON(a),
 	}
@@ -654,6 +664,7 @@ func showAccounts(playbooksDir string, st *grammar.Stmt) error {
 			{"Access", v.Access},
 			{"Claude login trusted", fmt.Sprint(v.ClaudeLoginTrusted)},
 			{"Models", listOrNone(models)},
+			{"Usable models", modelsWord(v.UsableModels)},
 			{"Model picker", picker},
 			{"Headers", listOrNone(headerSummary(list[0]))},
 			{"Used by", listOrNone(v.UsedBy)},
@@ -721,6 +732,9 @@ func createAccountBlock(a *account.Account) createBlock {
 	}
 	for _, k := range account.ModelKeys {
 		add(k, a.ModelOf(k))
+	}
+	if a.Models != nil { // an empty list is a statement of its own
+		set = append(set, grammar.Var{Key: "models", Value: strings.Join(a.Models, ",")})
 	}
 	if a.Picker.Mode == account.PickerOnly {
 		add("model_picker.mode", account.PickerOnly)

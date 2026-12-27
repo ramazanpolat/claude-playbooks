@@ -184,8 +184,8 @@ var selectTables = map[string]selectTable{
 		rows: usageTableRows,
 	},
 	"DEFAULTS": {
-		columns:   []string{"envs", "account", "secret_helper", "secret_helper_from", "model_picker", "failover", "failover_accounts", "failover_max_context", "label_vars"},
-		structure: "envs Array(String), account Nullable(String), secret_helper Nullable(String), secret_helper_from Nullable(String), model_picker JSON, failover String, failover_accounts Array(String), failover_max_context Nullable(Int64), label_vars Array(String)",
+		columns:   []string{"envs", "account", "secret_helper", "secret_helper_from", "model_picker", "failover", "failover_accounts", "failover_max_context", "label_vars", "machine_models"},
+		structure: "envs Array(String), account Nullable(String), secret_helper Nullable(String), secret_helper_from Nullable(String), model_picker JSON, failover String, failover_accounts Array(String), failover_max_context Nullable(Int64), label_vars Array(String), machine_models Array(String)",
 		comments: map[string]string{
 			"envs":                 "The env sets every launch applies first, in order.",
 			"account":              "The DEFAULTS account (USE ACCOUNT), for playbooks that name none; null when none is set (they run on machine).",
@@ -196,6 +196,7 @@ var selectTables = map[string]selectTable{
 			"failover_accounts":    "The accounts a session at a usage limit moves to, in order; an entry marked (any provider) may take a session from another kind of account.",
 			"failover_max_context": "The largest context, in tokens, a session may have to be moved; null for no cap.",
 			"label_vars":           "Environment variables whose values every launch copies into launch labels (env.<name>), before a playbook's own.",
+			"machine_models":       "The models usable on the machine's own login, as id patterns; empty both when no list is set and when the list is empty (SHOW DEFAULTS tells them apart).",
 		},
 		rows: defaultsRows,
 	},

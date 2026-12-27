@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,7 @@ import (
 //	ALTER DEFAULTS SET failover = 'on'                        every playbook that inherits
 //	ALTER DEFAULTS SET failover_accounts = ['a', 'b (any provider)']
 //	ALTER DEFAULTS SET failover_max_context = 400000           optional; no cap by default
+//	ALTER DEFAULTS SET machine_models = ['claude-opus-*']      the models of the machine's own login
 //	ALTER PLAYBOOK <p> SET failover = 'on' | 'off'             'inherited' by default
 //	cpb run --failover | --no-failover <p>                     one launch
 //
@@ -39,6 +41,9 @@ type failoverDefaults struct {
 	Failover   string   `toml:"failover"`
 	Accounts   []string `toml:"accounts"`
 	MaxContext int64    `toml:"max_context"`
+	// MachineModels are the models usable on the machine's own login: nil is
+	// not known, an empty list is none.
+	MachineModels []string `toml:"machine_models"`
 }
 
 func failoverDefaultsPath(root string) string {
@@ -71,13 +76,18 @@ func readFailoverDefaults(root string) (failoverDefaults, error) {
 	if d.MaxContext < 0 {
 		return d, fmt.Errorf("%s: max_context is a number of tokens, 0 or more", path)
 	}
+	for _, p := range d.MachineModels {
+		if err := account.CheckModelPattern(p); err != nil {
+			return d, fmt.Errorf("%s: machine_models: %w", path, err)
+		}
+	}
 	return d, nil
 }
 
 // writeFailoverDefaults stores d, or removes the file when d holds nothing.
 func writeFailoverDefaults(root string, d failoverDefaults) error {
 	path := failoverDefaultsPath(root)
-	if d.Failover == "" && len(d.Accounts) == 0 && d.MaxContext == 0 {
+	if d.Failover == "" && len(d.Accounts) == 0 && d.MaxContext == 0 && d.MachineModels == nil {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -97,6 +107,9 @@ func writeFailoverDefaults(root string, d failoverDefaults) error {
 	}
 	if d.MaxContext > 0 {
 		b.WriteString("max_context = " + strconv.FormatInt(d.MaxContext, 10) + "\n")
+	}
+	if d.MachineModels != nil {
+		b.WriteString("machine_models = " + account.QuoteModels(d.MachineModels) + "\n")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -195,14 +208,14 @@ func failoverConfigFor(root string, m *manifest.Manifest, flagOn, flagOff bool) 
 		t, _ := parseFailoverTarget(a)
 		cfg.accounts = append(cfg.accounts, t)
 	}
-	cfg.maxContext = d.MaxContext
+	cfg.maxContext, cfg.machineModels = d.MaxContext, d.MachineModels
 	return cfg, nil
 }
 
 // applyFailoverDefaults is DEFAULTS' failover settings after SET and RESET
-// clauses of failover, failover_accounts and failover_max_context, and the
-// lines that say what changed (none when nothing does). The accounts are
-// checked: each exists, none twice.
+// clauses of failover, failover_accounts, failover_max_context and
+// machine_models, and the lines that say what changed (none when nothing
+// does). The accounts are checked: each exists, none twice.
 func applyFailoverDefaults(root string, cur failoverDefaults, clauses []grammar.Clause, require accountLookup) (failoverDefaults, []string, error) {
 	next := cur
 	next.Accounts = append([]string(nil), cur.Accounts...)
@@ -229,6 +242,11 @@ func applyFailoverDefaults(root string, cur failoverDefaults, clauses []grammar.
 				if !reset {
 					next.MaxContext, _ = strconv.ParseInt(v.Value, 10, 64)
 				}
+			case "machine_models":
+				next.MachineModels = nil
+				if !reset {
+					next.MachineModels = account.ModelsOf(v.Value)
+				}
 			case "label_vars":
 				// label_vars.go: a DEFAULTS property of its own file.
 			default:
@@ -253,7 +271,21 @@ func applyFailoverDefaults(root string, cur failoverDefaults, clauses []grammar.
 		}
 		lines = append(lines, "failover max context  "+cap)
 	}
+	if !reflect.DeepEqual(next.MachineModels, cur.MachineModels) {
+		lines = append(lines, "machine models  "+modelsWord(next.MachineModels))
+	}
 	return next, lines, nil
+}
+
+// modelsWord is a models list for a person.
+func modelsWord(list []string) string {
+	switch {
+	case list == nil:
+		return "not known"
+	case len(list) == 0:
+		return "none usable"
+	}
+	return strings.Join(list, ", ")
 }
 
 func failoverWord(v string) string {
@@ -287,6 +319,7 @@ func withFailoverDefaults(v *defaultsJSON, root string) error {
 		n := d.MaxContext
 		v.FailoverMaxContext = &n
 	}
+	v.MachineModels = d.MachineModels
 	return nil
 }
 
@@ -315,6 +348,9 @@ type failoverExplainJSON struct {
 	// NoSandbox is, for an always-sandboxed playbook, what a --no-sandbox
 	// launch of it does; null otherwise.
 	NoSandbox *failoverExplainOn `json:"no_sandbox"`
+	// ModelsNotKnown are the listed accounts with no models list: no
+	// session moves to them.
+	ModelsNotKnown []string `json:"models_not_known"`
 }
 
 // failoverExplainOn is whether failover is on, and what decides it.
@@ -325,7 +361,7 @@ type failoverExplainOn struct {
 
 func explainFailover(pb *playbook.Playbook) failoverExplainJSON {
 	root := config.ResolvePlaybooksDir()
-	v := failoverExplainJSON{Accounts: []string{}, From: "default"}
+	v := failoverExplainJSON{Accounts: []string{}, From: "default", ModelsNotKnown: []string{}}
 	d, err := readFailoverDefaults(root)
 	if err != nil {
 		msg := err.Error()
@@ -333,6 +369,12 @@ func explainFailover(pb *playbook.Playbook) failoverExplainJSON {
 		return v
 	}
 	v.Accounts = append(v.Accounts, d.Accounts...)
+	var names []string
+	for _, a := range d.Accounts {
+		t, _ := parseFailoverTarget(a)
+		names = append(names, t.name)
+	}
+	v.ModelsNotKnown = modelsNotKnown(names, d.MachineModels)
 	if d.MaxContext > 0 {
 		n := d.MaxContext
 		v.MaxContext = &n
@@ -373,6 +415,9 @@ func failoverOnWords(v failoverExplainJSON, on bool, from string) string {
 	}
 	if v.MaxContext != nil {
 		line += "; at most " + groupDigits(*v.MaxContext) + " tokens of context"
+	}
+	if why := modelsNotKnownLine(v.ModelsNotKnown); why != "" {
+		line += "; " + why
 	}
 	return line
 }

@@ -117,6 +117,9 @@ var defaultsPropertyTable = []playbookProperty{
 	{key: "failover", values: []string{"off", "on"}},
 	{key: "failover_accounts", kind: kindList},
 	{key: "failover_max_context", kind: kindString, check: checkTokenCount, placeholder: "<tokens>"},
+	// machine_models: an account's models, for the machine's own login,
+	// which has no account to keep them.
+	{key: "machine_models", kind: kindList, check: checkModelPattern},
 	{key: "label_vars", kind: kindList},
 }
 
@@ -591,6 +594,14 @@ func (p *parser) playbookProperties(c *Clause, what string, withValues bool) *Er
 			if err != nil {
 				return err
 			}
+			for _, item := range items {
+				if pr.check == nil {
+					break
+				}
+				if why := pr.check(item); why != "" {
+					return errAt(t.Pos, k+": "+why)
+				}
+			}
 			v = strings.Join(items, ",")
 		case pr.kind == kindInt:
 			if n, err := strconv.Atoi(v); err != nil || n < 1 {
@@ -655,6 +666,9 @@ func (p *parser) listValue(t Token, k, first string, ft Token) ([]string, *Error
 		}
 		items, err := split(unquoteArg(first))
 		if err == nil && (len(items) == 0 || len(items) == 1 && items[0] == "") {
+			if k == "models" || k == "machine_models" {
+				return nil, errAt(t.Pos, hint+"; [] says nothing is usable, RESET "+k+" removes the list")
+			}
 			return nil, errAt(t.Pos, hint+"; RESET "+k+" empties it")
 		}
 		return items, err
@@ -772,13 +786,7 @@ func propertyWords(c *Clause, withValues bool) []string {
 		}
 		val := quote(v.Value)
 		if pr, ok := propertyOf(v.Key); ok && pr.kind == kindList {
-			var items []string
-			for _, item := range strings.Split(v.Value, ",") {
-				if item != "" {
-					items = append(items, quote(item))
-				}
-			}
-			val = "[" + strings.Join(items, ", ") + "]"
+			val = quoteList(v.Value)
 		}
 		if !last {
 			val += ","
@@ -786,6 +794,17 @@ func propertyWords(c *Clause, withValues bool) []string {
 		w = append(w, v.Key, "=", val)
 	}
 	return w
+}
+
+// quoteList is a comma-joined list value as a statement writes it.
+func quoteList(v string) string {
+	var items []string
+	for _, item := range strings.Split(v, ",") {
+		if item != "" {
+			items = append(items, quote(item))
+		}
+	}
+	return "[" + strings.Join(items, ", ") + "]"
 }
 
 // sandboxAlwaysOn reports a clause that sets sandbox.always = true.

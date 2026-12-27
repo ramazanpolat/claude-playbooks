@@ -46,8 +46,33 @@
 - **A cpb that waits for another one says so.** When another cpb holds the
   registry lock, a write prints `Waiting for another cpb to finish.` on stderr
   and waits, as before without a timeout. `--json` output is unchanged.
+- **Account failover moves a session only to an account that has its
+  model.** An account says which models it has with a new property,
+  `models`, a closed list of model id patterns:
+  `ALTER ACCOUNT <name> SET models = ['claude-opus-*', 'claude-sonnet-*']`.
+  The machine's own login has its list in DEFAULTS:
+  `ALTER DEFAULTS SET machine_models = ['claude-opus-*']`. `[]` says nothing
+  is usable there; `RESET` goes back to "not known". cpb asks no provider.
+  - The session's model is that of its last answer when the move is due. An
+    account whose list does not hold it is passed over, and so is one with no
+    list. When no account can take the session it stays, and one line names
+    the model and, for each account, why not.
+  - The session keeps its own model on every kind of account, also one listed
+    as `(any provider)`, which used to go on with that account's own model.
+  - `SHOW ACCOUNT` (`usable_models` in `--json`), `SHOW DEFAULTS`
+    (`machine_models`), `SHOW CREATE`, `SELECT … FROM DEFAULTS`, `EXPLAIN`
+    (`failover.models_not_known`) and `cpb tui` show it.
 
 **When you upgrade:**
+
+- **If you use account failover:** an account with no `models` list takes no
+  session any more. State a list for each account in `failover_accounts`
+  (for `machine`, `machine_models`). `EXPLAIN PLAYBOOK` and each launch name
+  the ones without.
+- **Before you go back to an older cpb:** v4.11.0 and older refuse an account
+  file that holds `models` and DEFAULTS' failover settings with
+  `machine_models` (`unknown key`). Run `ALTER ACCOUNT <name> RESET models`
+  for each such account and `ALTER DEFAULTS RESET machine_models` first.
 
 - A `.playbook` or env set that already declares a `CPB_` name still reads;
   its launch is refused with the `UNSET` that repairs it.
@@ -82,6 +107,20 @@
   that request follows no redirect.
 - **`cpb self-update` makes a download executable only after its checksum is
   checked.**
+- **A session the new account cannot answer goes back.** When account
+  failover moved a session to an account that does not have the session's
+  model, or whose credential is refused, Claude Code answers every message
+  there with an error; cpb recorded the move as made and left the session
+  there. Now, when nothing has answered the session there and it has stopped
+  at that error for two minutes, cpb resumes it on the account it came from,
+  says which account and model it was and how to go on, and records the
+  switch as failed. It never changes the session's model.
+- **Turning failover off reaches running sessions.** `failover`,
+  `failover_accounts`, `failover_max_context` and the model lists are read
+  again when a move is due, not only at the launch. Off by then, the session
+  stays and cpb says why. A launch with `--failover` still moves.
+- `APPLY --dry-run` counts a DEFAULTS failover setting that an earlier
+  statement of the same file already made as unchanged, as the run does.
 
 ## [v4.11.0] -- 2026-12-24
 

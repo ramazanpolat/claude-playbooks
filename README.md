@@ -55,8 +55,7 @@ cpb start /tmp/spike --delete                      # or a throwaway session in a
 
 ### Route one playbook to another model
 
-An account is one record: where requests go, how they authenticate, and the provider's model names.
-Every launch derives its address, key and models from one account, so an address never changes while its key stays behind.
+An account is one record: where requests go, how they authenticate, and the provider's model names. Every launch derives its address, key and models from one account, so an address never changes while its key stays behind.
 
 ```bash
 cpb CREATE ACCOUNT glm SET provider = gateway, base_url = http://localhost:8080/v1, auth = none, model = glm-5.3
@@ -118,6 +117,7 @@ status line, model and `/model` picker, skills) and applies to any playbook or t
 cpb SHOW SESSIONS                                  # live sessions in every playbook: account, who is at a usage limit
 cpb SHOW USAGE                                     # each account: how much of its 5-hour and weekly allowance is used
 cpb run --label task=review work                   # a label for this session: SHOW SESSIONS and the status line show it
+cpb "ALTER ACCOUNT claude-home SET models = ['claude-*']"   # the models it has: a session moves only where its own model is
 cpb "ALTER DEFAULTS SET failover = 'on', failover_accounts = ['claude-work', 'claude-home']"   # at a usage limit, a session moves on by itself
 cpb run work --continue                            # this folder's latest, in its playbook; never one live elsewhere
 cpb tui                                            # live sessions, usage per account, and every change with its plan first

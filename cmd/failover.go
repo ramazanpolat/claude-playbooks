@@ -1,8 +1,10 @@
 package cmd
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -27,12 +29,14 @@ import (
 // that resets more than 30 minutes from now, has been idle for two minutes,
 // and runs nothing (Claude Code's status "idle": no turn, no background
 // shell, agent or monitor), the launch ends that claude and resumes the
-// same session on the next listed account the playbook may run on, in the
+// same session on the next listed account the playbook may run on and whose
+// models list holds the session's model (failover_models.go), in the
 // same terminal and folder, with Claude Code's own continue prompt and a
 // first line saying what moved. It acts on no session it did not launch,
 // touches no credential beyond what --account does, and never loops: each
 // account is tried once per episode, at most three switches per five
-// hours, and it stops, saying so, when no listed account is left.
+// hours, and it stops, saying so, when no listed account is left. A session
+// the new account cannot answer goes back to the one it came from.
 
 // failoverTarget is one listed account; anyProvider lets it take a
 // session from an account of another kind (a Claude login to a gateway).
@@ -46,6 +50,9 @@ type failoverConfig struct {
 	on         bool
 	accounts   []failoverTarget
 	maxContext int64 // 0: no cap
+	// machineModels are the models of the machine's own login (DEFAULTS'
+	// machine_models); nil is not known.
+	machineModels []string
 }
 
 // The thresholds, variables so tests can shorten them.
@@ -66,12 +73,14 @@ type failoverSwitch struct {
 	Window   string `json:"window"`
 	ResetsAt string `json:"resets_at"`
 	Context  int64  `json:"context_tokens"`
-	// Outcome is moved, or failed when the launch on To did not run and
-	// the session went back to From.
+	// Outcome is moved, or failed when the launch on To did not run, or the
+	// session could not answer there, and it went back to From.
 	Outcome   string `json:"outcome"`
 	sessionID string
-	model     string
-	resetsAt  time.Time
+	// model is the session's own, which the resume on To names, on any
+	// kind of account, and so does the way back.
+	model    string
+	resetsAt time.Time
 	// folder is where the session ran: the resume runs from there.
 	folder string
 	// transcript and size tell, after the launch on To, whether it ran:
@@ -81,6 +90,10 @@ type failoverSwitch struct {
 	// noPrompt resumes with no prompt: the way back to the account the
 	// session came from, when the new one did not run.
 	noPrompt bool
+	// undoes is, on a way back the watcher decided on, the switch it undoes;
+	// refused is why the session could not answer on To, "" when it could.
+	undoes  *failoverSwitch
+	refused string
 	// stranded: the way back did not run the session either, so nothing
 	// runs it now.
 	stranded bool
@@ -132,9 +145,14 @@ type failoverWatch struct {
 	fromClass string
 	// launchDir is the folder the launch started in.
 	launchDir string
+	// launched is the model the launch named (--model), "" for none.
+	launched string
 	// since is when the launch started: only a limit line written after it
 	// is this launch's own to act on; an older one was the launch before's.
 	since time.Time
+	// reread is the failover settings as they are now, by the launch's own
+	// rule, and what decides them: they may have changed since it started.
+	reread func() (cfg failoverConfig, from string, err error)
 	// canRunOn checks, without changing anything, that the playbook may
 	// launch on an account from folder: every refusal a launch there gives.
 	canRunOn func(name, folder string) error
@@ -144,6 +162,9 @@ type failoverWatch struct {
 	// handled is the reset of the limit already decided on: a decision not
 	// to switch is made once per limit; a switch marks it once it is done.
 	handled time.Time
+	// moved is the switch that brought the session here, until its first
+	// answer: a session that cannot answer here goes back. nil otherwise.
+	moved *failoverSwitch
 }
 
 // accountClass is the kind of allowance an account draws on: a Claude
@@ -257,7 +278,10 @@ func (w *failoverWatch) watch(done <-chan struct{}, child *os.Process) *failover
 		}
 		// An unconfirmed session file still reaches check, which says once
 		// that it does not switch at this limit.
-		c := w.check(claudePID)
+		c := w.checkMoved(claudePID)
+		if c == nil {
+			c = w.check(claudePID)
+		}
 		if c == nil || !w.act(c, claudePID, child) {
 			continue
 		}
@@ -325,6 +349,9 @@ func (w *failoverWatch) check(claudePID int) *failoverCandidate {
 	if f.ProcStart == "" || !sameStart(procStartOf(claudePID), f.ProcStart) {
 		return decline("Claude Code's session file gives no start time that matches its process")
 	}
+	if why := w.refresh(); why != "" {
+		return decline(why)
+	}
 	if w.cfg.maxContext > 0 && tail.context == 0 {
 		return decline("failover_max_context is set and the context's size is not in the transcript's last 256 KiB")
 	}
@@ -353,19 +380,154 @@ func (w *failoverWatch) check(claudePID int) *failoverCandidate {
 	if err := w.resumeGuard(f.SessionID, folder, claudePID); err != nil {
 		return decline(err.Error())
 	}
-	to, why := w.pick(folder)
+	model := sessionModel(path, w.since, w.launched)
+	if model == "" {
+		return decline("the session's model is not known: no answer in its transcript names one, and the launch named none (--model)")
+	}
+	to, why := w.pick(folder, model)
 	if to == "" {
 		return decline(why)
-	}
-	model := tail.model
-	if !validModel.MatchString(model) || accountClass(to) != w.fromClass {
-		// Another kind of account maps its own models.
-		model = ""
 	}
 	sw := &failoverSwitch{From: w.from, To: to, At: now.UTC().Format(time.RFC3339), Window: l.window, ResetsAt: rfc3339(l.resetsAt),
 		Context: tail.context, Outcome: "moved", sessionID: f.SessionID, model: model, resetsAt: l.resetsAt, folder: folder,
 		transcript: path, size: tfi.Size()}
 	return &failoverCandidate{sw: sw, mtime: tfi.ModTime(), procStart: f.ProcStart}
+}
+
+// refusalKinds are the errors that say the account itself cannot answer this
+// session, as Claude Code names them (observed on 2.1.358; undocumented): no
+// such model on it, or its credential refused. A usage limit has its own
+// check, and any other error may pass.
+var refusalKinds = map[string]bool{"model_not_found": true, "authentication_failed": true}
+
+// refusalSince reads what was written to a transcript after its first from
+// bytes: the kind of the refusal (refusalKinds) it ends at, "" when none, and
+// whether the session was answered there, which settles the move. A user
+// line or a local command after a refusal (a message, a /model) is a person
+// going on: no refusal, until the next one. A line Claude Code writes as an
+// answer itself (model <synthetic>, as a resume does) is none.
+func refusalSince(transcript string, from int64) (kind string, answered bool) {
+	f, err := os.Open(transcript)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return "", false
+	}
+	// Lines of any length: Claude Code may write a whole request as one.
+	for r := bufio.NewReader(f); ; {
+		b, rerr := r.ReadBytes('\n')
+		var line struct {
+			Type       json.RawMessage `json:"type"`
+			Subtype    json.RawMessage `json:"subtype"`
+			IsAPIError json.RawMessage `json:"isApiErrorMessage"`
+			Error      json.RawMessage `json:"error"`
+			Message    json.RawMessage `json:"message"`
+		}
+		if json.Unmarshal(b, &line) == nil {
+			switch rawString(line.Type) {
+			case "user":
+				kind = ""
+			case "system":
+				if rawString(line.Subtype) == "local_command" {
+					kind = ""
+				}
+			case "assistant":
+				var isErr bool
+				if json.Unmarshal(line.IsAPIError, &isErr) != nil || !isErr {
+					var msg struct {
+						Model json.RawMessage `json:"model"`
+					}
+					if json.Unmarshal(line.Message, &msg) == nil && rawString(msg.Model) == "<synthetic>" {
+						continue
+					}
+					return "", true
+				}
+				if kind = rawString(line.Error); !refusalKinds[kind] {
+					kind = ""
+				}
+			}
+		}
+		if rerr != nil {
+			return kind, false
+		}
+	}
+}
+
+// refusalWords says why the session cannot answer on sw.To.
+func refusalWords(sw *failoverSwitch, kind string) string {
+	if kind == "authentication_failed" {
+		return sw.To + "'s credential was refused"
+	}
+	return sw.To + " cannot use the session's model, " + sw.model
+}
+
+// checkMoved decides, for one poll, whether the session goes back: a switch
+// brought it here, nothing has answered it since, and it is stopped at a
+// refusal of this account. The way back is a move too, so it asks what a
+// move asks (idle, quiet, the settings as they are now, a resume that would
+// not be refused); when it cannot be made, the session stays, said once.
+func (w *failoverWatch) checkMoved(claudePID int) *failoverCandidate {
+	sw := w.moved
+	if sw == nil {
+		return nil
+	}
+	f, ok := readSessionFileOf(w.configDir, claudePID)
+	if !ok || f.Status != "idle" || f.Kind != "interactive" || f.SessionID != sw.sessionID {
+		return nil
+	}
+	fi, err := os.Stat(sw.transcript)
+	if err != nil || failoverNow().Sub(fi.ModTime()) < failoverQuiet {
+		return nil
+	}
+	kind, answered := refusalSince(sw.transcript, sw.size)
+	if answered {
+		w.moved = nil
+	}
+	if kind == "" {
+		return nil
+	}
+	why := refusalWords(sw, kind)
+	stay := func(because string) *failoverCandidate {
+		w.moved = nil
+		w.episode.note(fmt.Sprintf("cpb: this session cannot answer on %s (%s), and was not moved back to %s: %s", sw.To, why, sw.From, because))
+		return nil
+	}
+	if f.ProcStart == "" || !sameStart(procStartOf(claudePID), f.ProcStart) {
+		return stay("Claude Code's session file gives no start time that matches its process")
+	}
+	if off := w.refresh(); off != "" {
+		return stay(off)
+	}
+	if err := w.resumeGuard(sw.sessionID, sw.folder, claudePID); err != nil {
+		return stay(err.Error())
+	}
+	if w.canRunOn != nil {
+		if err := w.canRunOn(sw.From, sw.folder); err != nil {
+			return stay(printable(firstLine(err.Error())))
+		}
+	}
+	back := &failoverSwitch{From: sw.To, To: sw.From, sessionID: sw.sessionID, resetsAt: sw.resetsAt, transcript: sw.transcript, undoes: sw, refused: why}
+	return &failoverCandidate{sw: back, mtime: fi.ModTime(), procStart: f.ProcStart}
+}
+
+// refresh takes the failover settings as they are now, and says why the
+// session is not to be moved when failover is off by them or they cannot be
+// read.
+func (w *failoverWatch) refresh() string {
+	if w.reread == nil {
+		return ""
+	}
+	cfg, from, err := w.reread()
+	switch {
+	case err != nil:
+		return "the failover settings cannot be read now (" + printable(firstLine(err.Error())) + ")"
+	case !cfg.on:
+		return "failover is off now (" + failoverFromWords(from) + ")"
+	}
+	w.cfg = cfg
+	return ""
 }
 
 // resumeGuard is what a resume of id from folder would refuse, checked
@@ -475,10 +637,10 @@ func (w *failoverWatch) act(c *failoverCandidate, claudePID int, child *os.Proce
 	return true
 }
 
-// pick is the first listed account the session can move to from folder,
-// or "" and why there is none. It marks nothing: act does, once the switch
-// is made.
-func (w *failoverWatch) pick(folder string) (string, string) {
+// pick is the first listed account the session can move to from folder
+// with its model, or "" and why there is none, account by account. It marks
+// nothing: act does, once the switch is made.
+func (w *failoverWatch) pick(folder, model string) (string, string) {
 	if len(w.cfg.accounts) == 0 {
 		return "", "no account is listed (ALTER DEFAULTS SET failover_accounts = [...])"
 	}
@@ -492,13 +654,21 @@ func (w *failoverWatch) pick(folder string) (string, string) {
 		tried := w.episode.tried[t.name]
 		w.episode.mu.Unlock()
 		switch {
-		case t.name == w.from || tried:
+		case t.name == w.from:
 			continue
-		case full[t.name]:
-			skipped = append(skipped, t.name+" is at its limit")
+		case tried:
+			skipped = append(skipped, t.name+" was tried already")
 			continue
 		case !t.anyProvider && accountClass(t.name) != w.fromClass:
 			skipped = append(skipped, t.name+" is another kind of account (list it as '"+t.name+" (any provider)' to allow)")
+			continue
+		}
+		if why := modelRefusal(t.name, w.cfg.machineModels, model); why != "" {
+			skipped = append(skipped, why)
+			continue
+		}
+		if full[t.name] {
+			skipped = append(skipped, t.name+" is at its limit")
 			continue
 		}
 		if w.canRunOn != nil {
@@ -509,11 +679,10 @@ func (w *failoverWatch) pick(folder string) (string, string) {
 		}
 		return t.name, ""
 	}
-	why := "every listed account was tried or is at its limit"
-	if len(skipped) > 0 {
-		why += " (" + strings.Join(skipped, "; ") + ")"
+	if len(skipped) == 0 {
+		return "", "no other account is listed"
 	}
-	return "", why
+	return "", "no listed account can take the session's model, " + model + " (" + strings.Join(skipped, "; ") + ")"
 }
 
 func windowWords(w string) string {
@@ -713,7 +882,11 @@ func printFailoverSummary() {
 			fmt.Fprintf(os.Stderr, "cpb: at %s this session could not move from %s to %s, nor be resumed on %s: nothing runs it now\n", at.Local().Format("15:04"), s.From, s.To, s.From)
 			continue
 		case s.Outcome == "failed":
-			fmt.Fprintf(os.Stderr, "cpb: at %s this session could not move from %s to %s, and stayed on %s\n", at.Local().Format("15:04"), s.From, s.To, s.From)
+			why := ""
+			if s.refused != "" {
+				why = " (" + s.refused + ")"
+			}
+			fmt.Fprintf(os.Stderr, "cpb: at %s this session could not move from %s to %s, and stayed on %s%s\n", at.Local().Format("15:04"), s.From, s.To, s.From, why)
 			continue
 		}
 		fmt.Fprintf(os.Stderr, "cpb: this session moved from %s to %s at %s (%s limit; %s, read again)\n",
@@ -773,7 +946,35 @@ func failoverWatchFor(in failoverWatchInput) (*failoverWatch, error) {
 		from = account.Machine
 	}
 	w := &failoverWatch{cfg: cfg, configDir: in.configDir, playbook: in.pb.Name, from: from,
-		fromClass: accountClass(from), launchDir: in.wd, episode: activeEpisode, since: failoverNow()}
+		fromClass: accountClass(from), launchDir: in.wd, launched: launchedModel(in.claudeArgs), episode: activeEpisode, since: failoverNow()}
+	if failoverHandover == nil {
+		// Once, at the launch a person typed; a move says its own reasons.
+		var names []string
+		for _, t := range cfg.accounts {
+			names = append(names, t.name)
+		}
+		if line := modelsNotKnownLine(modelsNotKnown(names, cfg.machineModels)); line != "" {
+			fmt.Fprintln(os.Stderr, "cpb: failover: "+line)
+		}
+	}
+	if !failoverBack {
+		w.moved = failoverHandover
+	}
+	w.reread = func() (failoverConfig, string, error) {
+		root := config.ResolvePlaybooksDir()
+		pb, err := playbook.Require(root, in.pb.Name)
+		if err != nil {
+			return failoverConfig{}, "", err
+		}
+		v := explainFailover(pb)
+		from := v.From
+		if v.NoSandbox != nil {
+			// Only a --no-sandbox launch of it is watched.
+			from = v.NoSandbox.From
+		}
+		cfg, err := failoverConfigFor(root, pb.Manifest, in.flagOn, in.flagOff)
+		return cfg, from, err
+	}
 	// The pre-check reads a --settings file as the relaunch will: by its
 	// path from the launch folder, not from the session's.
 	checkArgs := absSettingsArgs(in.claudeArgs)
@@ -820,7 +1021,7 @@ func failoverWatchFor(in failoverWatchInput) (*failoverWatch, error) {
 		out := map[string]bool{}
 		root := config.ResolvePlaybooksDir()
 		full := fullKeys(readLatestFigures(root), time.Now())
-		for _, t := range cfg.accounts {
+		for _, t := range w.cfg.accounts {
 			sel := account.Selection{Name: t.name}
 			if t.name != account.Machine {
 				a, err := account.Read(account.Dir(root), t.name)

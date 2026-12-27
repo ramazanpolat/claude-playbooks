@@ -177,7 +177,8 @@ defaults-clause := set-clause
             | RESET secret_helper
             | SET failover = 'off' | 'on', failover_accounts = ['<account>', ...],
                   failover_max_context = <tokens>   account failover (see Account failover)
-            | RESET failover, failover_accounts, failover_max_context
+            | SET machine_models = ['<model>', ...]   the models of the machine's own login
+            | RESET failover, failover_accounts, failover_max_context, machine_models
             | SET label_vars = ['<NAME>', ...]   launch labels from the environment
                                            (see Session labels)
             | RESET label_vars
@@ -319,7 +320,7 @@ stores commands; files store the result.
 | `ALTER PLAYBOOK … UNSET VAR K` | removes K from whichever of the three holds it |
 | `ALTER DEFAULTS … USE / ADD / DROP / REPLACE ENV` | `<root>/.env-sets/.defaults`, one set name per line, in order |
 | `ALTER DEFAULTS SET / RESET secret_helper` | `<root>/.env-sets/.secret-helper`, one line: the command |
-| `ALTER DEFAULTS SET / RESET failover, failover_accounts, failover_max_context` | `<root>/.env-sets/.failover`, TOML (`failover`, `accounts`, `max_context`), mode `0600`; removed when nothing is set |
+| `ALTER DEFAULTS SET / RESET failover, failover_accounts, failover_max_context, machine_models` | `<root>/.env-sets/.failover`, TOML (`failover`, `accounts`, `max_context`, `machine_models`), mode `0600`; removed when nothing is set |
 | `ALTER PLAYBOOK … SET failover` | the playbook's `.playbook`, `failover = "on"` or `"off"` (none for `'inherited'`) |
 | `ALTER DEFAULTS SET / RESET label_vars` | `<root>/.env-sets/.label_vars`, TOML (`names`), mode `0600`; removed when empty |
 | `ALTER PLAYBOOK … SET label_vars` | the playbook's `.playbook`, `label_vars = [...]` (none when empty) |
@@ -1052,6 +1053,7 @@ SHOW ACCOUNTS;  SHOW ACCOUNT glm;  DROP ACCOUNT glm;
 | `access` | `'any'` (the default): any playbook may use it. `'listed'`: only a playbook whose own `USE ACCOUNT` list names it. |
 | `claude_login_trusted` | `true` lets a Claude credential (`claude_login`, `claude_token`) reach a `gateway` address, a gateway you trust that forwards to Anthropic; `https` only. Default `false`. |
 | `model`, `opus_model`, `sonnet_model`, `haiku_model`, `fable_model` | The provider's model names: the default model of a new session (`ANTHROPIC_DEFAULT_MODEL`), and what the `opus`, `sonnet`, `haiku` and `fable` aliases resolve to. |
+| `models` | The models usable on the account, `['claude-opus-*', 'claude-sonnet-*']`: a closed list of model id patterns, `*` (any run of characters) the only wildcard. A model that matches none is not usable there; `[]` says nothing is; with no list it is not known. You state it: cpb asks no provider, and does not take it from the picker rows. Only failover reads it (*Account failover*). |
 | `header.<Name>` | An extra request header (since v4.3.0), by reference only: `header.<Name> FROM '<ref>'`, for a gateway behind an access proxy that asks for headers of its own. At most 8, on an `anthropic` or `gateway` account. A name is letters, digits and dashes, and one name per account in any case; `Authorization`, `Proxy-Authorization`, `X-Api-Key`, `anthropic-*`, `Host`, `Content-Length`, `Content-Type`, `Transfer-Encoding` and `Connection` are refused (the credential's, Anthropic's API's, or the request's own). See *Headers at launch*. |
 | `model_picker.mode` | `'only'` hides Claude Code's built-in `/model` rows on a launch whose playbook states no mode of its own; `'append'` (the default) adds the account's rows after them (since v4.10.0, *Account model rows*). |
 | `description` | Free text. |
@@ -1095,7 +1097,7 @@ read          += SHOW ACCOUNTS [--json] | SHOW ACCOUNT <name> [--json] | SHOW CR
 - **Whole records.** `CREATE` needs `provider` and a credential. A new
   credential replaces the old one (`SET api_key FROM …` on an account that
   had `auth_token`). `RESET` takes `base_url`, `identity`, `access`,
-  `claude_login_trusted`, the model keys, `model_picker.mode` and `description`, never
+  `claude_login_trusted`, the model keys, `models`, `model_picker.mode` and `description`, never
   `provider` or the credential.
 - **Moving an account moves its credential.** `ALTER ACCOUNT … SET` of
   `provider` or `base_url` is refused unless the same statement states the
@@ -1358,6 +1360,9 @@ turned on.
 
 ```sql
 ALTER DEFAULTS SET failover = 'on', failover_accounts = ['claude-work', 'claude-home'];
+ALTER ACCOUNT claude-work SET models = ['claude-*'];                        -- which models each account has
+ALTER ACCOUNT claude-home SET models = ['claude-opus-*', 'claude-sonnet-*'];
+ALTER DEFAULTS SET machine_models = ['claude-*'];   -- the same for machine, which has no account
 ALTER DEFAULTS SET failover_max_context = 400000;   -- optional; no cap by default
 ALTER PLAYBOOK scratch SET failover = 'off';         -- 'inherited' (the default), 'on' or 'off'
 cpb run --failover reviewer                          -- one launch; --no-failover the opposite
@@ -1369,6 +1374,12 @@ cpb run --failover reviewer                          -- one launch; --no-failove
   watches it. Not for `cpb start`, `cpb play`, a sandboxed launch or one
   with `CPB_CONFIG_DIR` (`--failover` there is refused). `--no-failover`
   reads no setting, so one that cannot be read does not stop the launch.
+  A launch with failover on reads the settings again, by the same rule, when
+  a move is due: turned off since (in DEFAULTS or by the playbook), or no
+  longer readable, the session is not moved, and cpb says why once; the
+  accounts, their models and the cap are the ones set by then. `--failover`
+  still wins.
+  Turning it on does not reach a session launched without it.
   A launch that passes claude a flag a resume would not keep (any but the
   carried ones below, `--model`, `--resume`, `--continue`, `--fork-session`
   and the first prompt) has failover off and says so; `--failover` there,
@@ -1414,11 +1425,40 @@ cpb run --failover reviewer                          -- one launch; --no-failove
     sent to Anthropic, or the same provider at the same address: a gateway
     trusted with a Claude login is its own kind), unless listed as
     `'<account> (any provider)'`;
+  - has the session's model in its list (*The model* below);
   - the playbook may run on, with every refusal a launch on it would give
     checked first, before anything changes (the account, the login guards,
     the secret helper of its references, its headers).
   At most 3 switches per session in 5 hours. When no account is left, cpb
-  says so once and leaves the session as it is.
+  says so once, in one line with the session's model and, for each listed
+  account, why not, and leaves the session as it is.
+- **The model.** A session is never moved to an account where its model is not
+  usable, and never goes on with another model than its own, whatever the
+  kind of account.
+  - Which models an account has is its `models` list; for `machine`, the
+    machine's own login, which has no account to keep one, DEFAULTS'
+    `machine_models`, in the same form. An account whose list does not hold the
+    model is passed over. So is one with no list: its models are not known, and
+    the line names the statement that sets them (`ALTER ACCOUNT <account> SET
+    models = [...]`, `ALTER DEFAULTS SET machine_models = [...]`). An empty
+    list, `[]`, says that nothing is usable there. The lists are read when the
+    move is due.
+  - The session's model is that of its last answer. The lines Claude Code
+    writes as answers itself (model `<synthetic>`, or an API error, as a
+    stopped session ends in) and a subagent's are none. When nothing has
+    answered since this launch, it is the model the launch named (`--model`),
+    else that of the last answer before it; when there is none of these it is
+    not known, and the session stays.
+  - A `/model` with no answer after it is not seen: the transcript records it by
+    a display name only, so the rule reads the last answer's model.
+  - A `[1m]` at the end of a model is left out before it is matched:
+    `claude-opus-*` holds `claude-opus-5-5[1m]` too, and a pattern is written
+    without it. Otherwise a pattern matches the whole id, as written: an alias
+    the launch named (`--model opus`) matches only a pattern that holds
+    `opus`.
+  - On an account of another kind the list holds the ids that work there, and
+    the resume names the session's id unchanged. A gateway that knows the model
+    by another id does not have it.
 - **What moves.** cpb ends claude with SIGTERM (Claude Code removes its
   session file, the transcript stays, a playbook's SessionEnd hook runs; one
   that has not ended 10 seconds later is killed) and runs the same launch
@@ -1431,10 +1471,8 @@ cpb run --failover reviewer                          -- one launch; --no-failove
   its start time (at its check interval, so a secret helper that runs
   first is covered); a file never confirmed keeps it caught until the
   launch returns. Inside claude it is claude's:
-  - the session's last model (`--model`), when it has a model id's shape and
-    the new account is the same kind (another kind maps its own models);
-    and only claude's flags a resume can
-    carry safely (`--permission-mode`, `--effort`, `--fallback-model`,
+  - the session's model (`--model`, above); and only claude's flags a resume
+    can carry safely (`--permission-mode`, `--effort`, `--fallback-model`,
     `--agent`, `--append-system-prompt`, `--system-prompt`, `--settings`
     (a file's path made absolute, and checked from the launch's folder
     before the switch; `~/…` as it is),
@@ -1466,6 +1504,24 @@ cpb run --failover reviewer                          -- one launch; --no-failove
     the old account. A launch on the new account that wrote to the
     transcript and then failed ran the session: that is a move, and its
     error is the launch's.
+  - A session that cannot answer on the new account did not move: nothing
+    has answered it since the switch, and the transcript ends at Claude
+    Code's error for a model that account does not have (`model_not_found`)
+    or for its credential refused (`authentication_failed`). Once the
+    session has been idle and the transcript unchanged for 2 minutes, with
+    the same checks as for a move, cpb ends that claude and resumes the
+    session on the account it came from, with no prompt and the session's
+    own model. It says which account could not answer, why (naming the
+    model), and how to go on there; that switch's `outcome` is `'failed'`.
+    cpb never picks another model. Both accounts count as tried: when the
+    session meets the limit again, it moves on to the next listed one. A
+    message or a local command (`/model`) after the error clears it until the
+    next one: with nothing after it the session stays, a message that is
+    refused too brings it back after the same 2 minutes, and an answer
+    settles the move, which cpb then never looks at again. Any other error
+    may pass, and is left alone. When the way back cannot
+    be made (failover is off by then, say), the session stays, and cpb says
+    so once.
 - **Cost.** The new account reads the whole context again with no cache.
   `failover_max_context` (tokens) is an optional cap above which cpb does
   not switch and says why; there is none by default. Under a cap, a context
@@ -1484,8 +1540,10 @@ cpb run --failover reviewer                          -- one launch; --no-failove
   cpb does not do that; a Claude login or token needs the restart above.
 - `EXPLAIN PLAYBOOK` says what a launch would do (`Failover: on (DEFAULTS);
   at a usage limit, the session moves to claude-work, claude-home`), and its
-  `--json` has `failover` (`on`, `from`, `accounts`, `max_context`, and
-  `no_sandbox`). An always-sandboxed playbook is off as launched (`from`
+  `--json` has `failover` (`on`, `from`, `accounts`, `max_context`,
+  `no_sandbox`, and `models_not_known`: the listed accounts with no models
+  list). The line names those accounts and the statements that set their lists,
+  and so does a launch with failover on, once, on stderr. An always-sandboxed playbook is off as launched (`from`
   `'sandbox'`); `no_sandbox` (`on`, `from`, else null) and the line's
   "with --no-sandbox" part say what a `--no-sandbox` launch of it does.
   DEFAULTS' settings are stored in `<playbooks root>/.env-sets/.failover`
@@ -1535,8 +1593,9 @@ ALTER PLAYBOOK <name> RESET login, global_instructions       -- back to the defa
 `DEFAULTS` has the property `secret_helper` (`ALTER DEFAULTS SET
 secret_helper = '<command>'`, `RESET secret_helper`; see *Secrets*), and
 `failover` (`'off'` or `'on'`), `failover_accounts` (a list, `['a', 'b
-(any provider)']`) and `failover_max_context` (a whole number of tokens),
-each removed by `RESET` (see *Account failover*), and `label_vars` (a list
+(any provider)']`), `failover_max_context` (a whole number of tokens) and
+`machine_models` (a list of model id patterns, the models of the machine's own
+login), each removed by `RESET` (see *Account failover*), and `label_vars` (a list
 of environment variable names; see *Session labels*).
 
 - **The form.** A pair is one word (`global_instructions='inherited'`) or three
@@ -2496,17 +2555,20 @@ playbook sorted by name, columns `NAME VERSION LAUNCHER ENV SETS SOURCE`
 command and where it came from (`setting` or `CPB_SECRET_HELPER`), or
 `(none)`, `Model picker:` with the DEFAULTS model rows, `<model> (<label>)`
 each, pinned ids marked, or `(none)`, and `Failover:` (`off`, or `on; accounts
-a, b`, with `at most <n> tokens of context` when capped). `--json`:
+a, b`, with `at most <n> tokens of context` when capped), and
+`Machine models:` (`machine_models`, `none usable` for an empty list, or
+`not known`). `--json`:
 
 ```
 {"envs": ["claude-default", "corp-proxy"], "account": "mine",
  "secret_helper": "my-keychain-helper", "secret_helper_from": "setting",
  "model_picker": {"options": [{"model": "fable", "label": "Fable (newest)", "description": null, "behaves_as": null}]},
  "failover": "on", "failover_accounts": ["claude-work", "claude-home"], "failover_max_context": null,
- "label_vars": ["TERM_PROGRAM"]}
+ "label_vars": ["TERM_PROGRAM"], "machine_models": null}
 ```
 
-(`account` is null when `DEFAULTS` names none; `secret_helper` and
+(`machine_models` is null when no list is set, `[]` for an empty one;
+`account` is null when `DEFAULTS` names none; `secret_helper` and
 `secret_helper_from` are null when none is configured; `model_picker` is null
 when there are no model rows. Each key is its field: `SET secret_helper` is
 `secret_helper`, `USE ACCOUNT` is `account`, `ADD MODEL` a row of
@@ -2523,7 +2585,8 @@ Never a credential: a reference is shown, a literal only as `(plaintext)`.
 `Access:` (`any` or `listed`), `Claude login trusted:` (`true`/`false`),
 `Models:` (`<key> = <model>`, comma-separated, or `(none)`; a slot whose model
 has a labelled picker row adds the label, `opus_model = kimi-k3 (Kimi K3)`),
-`Model picker:` (`<mode>: <model> (<label>), ...`, or `(none)`), `Used by:`, and
+`Usable models:` (the `models` list, `none usable` for an empty one, or
+`not known`), `Model picker:` (`<mode>: <model> (<label>), ...`, or `(none)`), `Used by:`, and
 `Default:` (yes/no). `--json`:
 
 ```
@@ -2531,14 +2594,15 @@ has a labelled picker row adds the label, `opus_model = kimi-k3 (Kimi K3)`),
  "base_url": "http://localhost:4000/v1", "identity": null,
  "auth": "auth_token", "auth_ref": "keychain:router-key", "auth_plaintext": false,
  "helper": null, "access": "any", "claude_login_trusted": false,
- "models": {"model": "glm-5.3"}, "used_by": ["reviewer"], "default": false}
+ "models": {"model": "glm-5.3"}, "usable_models": ["glm-*"], "used_by": ["reviewer"], "default": false}
 ```
 
 `auth` is the credential kind (`auth_token`, `api_key`, `claude_token`,
 `helper`, `claude_login`, `cloud`, `none`); `auth_ref` is its reference or
 null; `auth_plaintext` is true for a value stored `AS PLAINTEXT` (never
 printed); `helper` is the command or null; `models` holds only the model keys
-that are set; `model_picker` is null, or the account's rows and mode as
+that are set; `usable_models` is the `models` property, null when no list is set
+and `[]` for an empty one; `model_picker` is null, or the account's rows and mode as
 `SHOW PLAYBOOK --json` gives a playbook's (`{"mode": "only" | "append",
 "options": [{"model", "label", "description", "behaves_as"}]}`, since
 v4.10.0); `used_by` lists the playbooks whose `USE ACCOUNT` names it, in
@@ -2976,6 +3040,7 @@ code to the same lines):
 | `failover_accounts` | `Array(String)` | The accounts a session at a usage limit moves to, in order; an entry marked (any provider) may take a session from another kind of account. |
 | `failover_max_context` | `Nullable(Int64)` | The largest context, in tokens, a session may have to be moved; null for no cap. |
 | `label_vars` | `Array(String)` | Environment variables whose values every launch copies into launch labels (env.<name>), before a playbook's own. |
+| `machine_models` | `Array(String)` | The models usable on the machine's own login, as id patterns; empty both when no list is set and when the list is empty (SHOW DEFAULTS tells them apart). |
 
 ## SHOW SESSIONS
 

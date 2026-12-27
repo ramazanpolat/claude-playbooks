@@ -114,7 +114,8 @@ func (r *failoverRelaunch) Error() string { return r.sw.Error() }
 // from the session's own folder. A launch on the new account that never
 // ran the session (refused, or its secret helper failing before claude
 // starts: the transcript is as it was) resumes the session on the account
-// it came from instead; when that does not run it either, cpb says nothing
+// it came from instead, and so does a session that cannot answer on the new
+// account (checkMoved); when that does not run it either, cpb says nothing
 // runs the session and how to resume it by hand.
 func runRun(cmd *cobra.Command, args []string) error {
 	// A Ctrl-C between two claudes of a switch is caught (handoverSigs in
@@ -142,9 +143,15 @@ func runRun(cmd *cobra.Command, args []string) error {
 		handoverClaudeStarted.Store(false)
 		err = runRunOnce(cmd, rl.args)
 		var again *failoverRelaunch
-		if !errors.As(err, &again) && sw.notRun(err) {
+		if !errors.As(err, &again) && (sw.refused != "" || sw.notRun(err)) {
 			sw.Outcome = "failed"
-			fmt.Fprint(os.Stderr, relaunchFailedLine(sw, err))
+			if sw.refused != "" {
+				fmt.Fprint(os.Stderr, refusedLine(sw))
+				// Whether the way back runs is told from here on.
+				sw.size = fileSize(sw.transcript)
+			} else {
+				fmt.Fprint(os.Stderr, relaunchFailedLine(sw, err))
+			}
 			failoverBack = true
 			handoverClaudeStarted.Store(false)
 			err = runRunOnce(cmd, rl.back)
@@ -169,6 +176,17 @@ func runRun(cmd *cobra.Command, args []string) error {
 // did not run the session, its error shown with control characters as '?'.
 func relaunchFailedLine(sw *failoverSwitch, err error) string {
 	return fmt.Sprintf("cpb: could not resume this session on %s (%s); resuming it on %s instead\n", sw.To, printable(firstLine(err.Error())), sw.From)
+}
+
+// refusedLine is what cpb says when the session could not answer on the new
+// account: which account, why, where the session goes, and what to do.
+func refusedLine(sw *failoverSwitch) string {
+	do := fmt.Sprintf("renew that credential and resume the session with --account %s", sw.To)
+	if strings.Contains(sw.refused, " model") {
+		do = fmt.Sprintf("resume the session with --account %s --model and a model it can use", sw.To)
+	}
+	return fmt.Sprintf("cpb: this session cannot answer on %s (%s); resuming it on %s instead, at its limit until %s. To go on before then: %s\n",
+		sw.To, sw.refused, sw.From, sw.resetsAt.Local().Format("Mon 2 Jan 15:04"), do)
 }
 
 // pinPlaybooksDir makes a relative playbooks root absolute before a
@@ -599,7 +617,12 @@ func runRunOnce(cmd *cobra.Command, args []string) error {
 	}
 	err = runRecorded(c, rec, watch)
 	var sw *failoverSwitch
-	if errors.As(err, &sw) {
+	if errors.As(err, &sw) && sw.undoes != nil {
+		// Not a switch of its own: runRun undoes the one before.
+		sw.undoes.refused = sw.refused
+		return err
+	}
+	if sw != nil {
 		activeEpisode.mu.Lock()
 		activeEpisode.switches = append(activeEpisode.switches, sw)
 		activeEpisode.mu.Unlock()

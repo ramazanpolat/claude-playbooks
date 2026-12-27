@@ -214,8 +214,11 @@ type defaultsJSON struct {
 	Failover           string   `json:"failover"`
 	FailoverAccounts   []string `json:"failover_accounts"`
 	FailoverMaxContext *int64   `json:"failover_max_context"`
-	// LabelVars is DEFAULTS' label_vars (v4.9.0). Last.
+	// LabelVars is DEFAULTS' label_vars (v4.9.0).
 	LabelVars []string `json:"label_vars"`
+	// MachineModels is the models usable on the machine's own login, as
+	// patterns: null is not known, an empty list is none. Last.
+	MachineModels []string `json:"machine_models"`
 }
 
 // defaultsModelsJSON is the DEFAULTS model rows: a picker's options, with
@@ -451,7 +454,7 @@ func readStatement(st *grammar.Stmt) error {
 			return printJSON(v)
 		}
 		printLabels([][2]string{{"Env sets", listOrNone(v.Envs)}, {"Account", deref(v.Account, account.Machine+" (none set)")}, {"Secret helper", humanHelper(helper)},
-			{"Model picker", defaultsModelsLine(v.ModelPicker)}, {"Failover", failoverDefaultsLine(v)}, {"Label vars", labelVarsShown(v.LabelVars)}})
+			{"Model picker", defaultsModelsLine(v.ModelPicker)}, {"Failover", failoverDefaultsLine(v)}, {"Label vars", labelVarsShown(v.LabelVars)}, {"Machine models", modelsWord(v.MachineModels)}})
 		return nil
 	}
 	return fmt.Errorf("cannot run %s", st.String())

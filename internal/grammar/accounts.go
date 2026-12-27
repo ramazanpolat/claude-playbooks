@@ -28,6 +28,9 @@ var accountPropertyTable = []playbookProperty{
 	{key: "sonnet_model", kind: kindString, check: checkAccountModel("sonnet_model"), placeholder: "<model>"},
 	{key: "haiku_model", kind: kindString, check: checkAccountModel("haiku_model"), placeholder: "<model>"},
 	{key: "fable_model", kind: kindString, check: checkAccountModel("fable_model"), placeholder: "<model>"},
+	// models: the models usable on the account, as id patterns; failover
+	// moves a session only to an account whose list holds its model.
+	{key: "models", kind: kindList, check: checkModelPattern},
 	// model_picker.mode: 'only' hides Claude Code's built-in rows on a launch
 	// whose playbook states no mode of its own; the rows are ADD MODEL's.
 	{key: "model_picker.mode", kind: kindEnum, values: []string{account.PickerAppend, account.PickerOnly}},
@@ -41,7 +44,7 @@ var accountCredentialKeys = []string{"auth", account.AuthToken, account.APIKey, 
 // accountResettable are the keys RESET takes: the optional ones. Provider
 // and the credential are the record itself.
 var accountResettable = []string{"base_url", "identity", "access", "claude_login_trusted",
-	"model", "opus_model", "sonnet_model", "haiku_model", "fable_model", "model_picker.mode", "description"}
+	"model", "opus_model", "sonnet_model", "haiku_model", "fable_model", "models", "model_picker.mode", "description"}
 
 func checkBaseURL(v string) string {
 	if _, err := account.ParseBaseURL(v); err != nil {
@@ -60,6 +63,13 @@ func checkCredentialLiteral(v string) string {
 func checkKeyHelper(v string) string {
 	if strings.TrimSpace(v) == "" || strings.ContainsAny(v, "\r\n\x00") {
 		return "helper takes one command line that prints the key: helper = '<command>'"
+	}
+	return ""
+}
+
+func checkModelPattern(v string) string {
+	if err := account.CheckModelPattern(v); err != nil {
+		return err.Error()
 	}
 	return ""
 }
@@ -301,7 +311,11 @@ func (c *Clause) accountWords() []string {
 		if v.Ref != "" {
 			pw = []string{v.Key, "FROM", quote(v.Ref)}
 		} else {
-			pw = []string{v.Key, "=", quote(v.Value)}
+			val := quote(v.Value)
+			if pr, ok := propertyIn(accountPropertyTable, v.Key); ok && pr.kind == kindList {
+				val = quoteList(v.Value)
+			}
+			pw = []string{v.Key, "=", val}
 		}
 		if !last {
 			pw[len(pw)-1] += ","
