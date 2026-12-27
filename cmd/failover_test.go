@@ -37,7 +37,8 @@ func tokenAccount(t *testing.T, name, token string) {
 
 const failSID = "11111111-2222-4333-8444-555555555555"
 
-// standIn is a stand-in claude. A resumed launch whose token is in
+// standIn is a stand-in claude. A first launch runs FAKE_AT_START, for what
+// changes while a session runs. A resumed launch whose token is in
 // FAKE_FAIL_TOKENS fails at once, writing nothing; one in
 // FAKE_WRITE_FAIL_TOKENS writes a line to the transcript, then fails. A
 // first launch, and a resumed one whose token is not in FAKE_OK_TOKENS,
@@ -52,6 +53,7 @@ const failSID = "11111111-2222-4333-8444-555555555555"
 const standIn = `#!/bin/sh
 tok="$CLAUDE_CODE_OAUTH_TOKEN"
 for a in "$@"; do [ "$a" = --resume ] && resumed=1; done
+[ -z "$resumed" ] && [ -n "$FAKE_AT_START" ] && sh -c "$FAKE_AT_START"
 dir="${FAKE_SESSION_DIR:-$(pwd -P)}"
 enc=$(printf %s "$dir" | sed 's/[^A-Za-z0-9]/-/g')
 t="$CLAUDE_CONFIG_DIR/projects/$enc/$FAKE_SID.jsonl"
@@ -111,6 +113,7 @@ func failoverStage(t *testing.T, root, okTokens string) (out string) {
 	t.Setenv("FAKE_IGNORE_TERM", "")
 	t.Setenv("FAKE_NO_PROCSTART", "")
 	t.Setenv("FAKE_WAIT", "")
+	t.Setenv("FAKE_AT_START", "")
 	t.Setenv("FAKE_RESETS", strconv.FormatInt(time.Now().Add(2*time.Hour).Unix(), 10))
 	return out
 }
@@ -330,6 +333,66 @@ func TestFailoverRelativeLaunchPaths(t *testing.T) {
 	}
 	if runs := standInRuns(t, out); len(runs) != 1 || runs[0].token != "tok-b" || runs[0].pwd != session || strings.Contains(msg, "could not resume") {
 		t.Fatalf("runs: %+v\n%s", runs, msg)
+	}
+}
+
+// The settings that decide a move are read when it is due, not only when the
+// session was launched: failover turned off while the session runs, in
+// DEFAULTS or by the playbook, and an account taken off the list, leave the
+// session where it is, and one line says why. What outranks DEFAULTS at a
+// launch, --failover and the playbook's own 'on', still does.
+func TestFailoverReadsItsSettingsAtTheMove(t *testing.T) {
+	const noMove = "cpb: did not switch accounts at the weekly limit, "
+	for _, c := range []struct {
+		name     string
+		flag     string
+		playbook string
+		after    failoverDefaults
+		pbAfter  string
+		why      string // "" when the session moves
+	}{
+		{name: "DEFAULTS off", after: failoverDefaults{Failover: "off", Accounts: []string{"acc-b"}}, why: "failover is off now (DEFAULTS)"},
+		{name: "DEFAULTS reset", after: failoverDefaults{Accounts: []string{"acc-b"}}, why: "failover is off now (the default)"},
+		{name: "playbook off", after: failoverDefaults{Failover: "on", Accounts: []string{"acc-b"}}, pbAfter: "off", why: "failover is off now (the playbook's failover)"},
+		{name: "account off the list", after: failoverDefaults{Failover: "on"}, why: "no account is listed"},
+		{name: "--failover, DEFAULTS off", flag: "--failover", after: failoverDefaults{Failover: "off", Accounts: []string{"acc-b"}}},
+		{name: "playbook on, DEFAULTS off", playbook: "on", after: failoverDefaults{Failover: "off", Accounts: []string{"acc-b"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, out := failoverE2E(t, "tok-b")
+			writePlaybook(t, root, "alpha", &manifest.Manifest{Launcher: "al", Failover: c.playbook})
+			work, _ := filepath.EvalSymlinks(t.TempDir())
+			t.Chdir(work)
+			next := t.TempDir()
+			if err := writeFailoverDefaults(next, c.after); err != nil {
+				t.Fatal(err)
+			}
+			at := fmt.Sprintf("cp %q %q", failoverDefaultsPath(next), failoverDefaultsPath(root))
+			if c.pbAfter != "" {
+				at += fmt.Sprintf("; echo 'failover = %q' >> %q", c.pbAfter, filepath.Join(root, "alpha", manifest.FileName))
+			}
+			t.Setenv("FAKE_AT_START", at)
+			t.Setenv("FAKE_WAIT", "20")
+			args := []string{"--account", "acc-a", "alpha"}
+			if c.flag != "" {
+				args = append([]string{c.flag}, args...)
+			}
+			var err error
+			msg := captureStderr(t, func() { err = runRun(nil, args) })
+			runs := standInRuns(t, out)
+			if c.why == "" {
+				if err != nil || len(runs) != 1 || runs[0].token != "tok-b" {
+					t.Fatalf("did not move: %v %+v\n%s", err, runs, msg)
+				}
+				return
+			}
+			if len(runs) != 0 || strings.Contains(msg, "resuming this session") {
+				t.Fatalf("moved: %+v\n%s", runs, msg)
+			}
+			if strings.Count(msg, noMove) != 1 || !strings.Contains(msg, c.why) {
+				t.Fatalf("no line saying why (%s):\n%s", c.why, msg)
+			}
+		})
 	}
 }
 

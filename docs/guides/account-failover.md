@@ -19,6 +19,9 @@ Failover: on (DEFAULTS); at a usage limit, the session moves to claude-work, cla
 - **For one playbook**: `ALTER PLAYBOOK <name> SET failover = 'on'` or
   `'off'`. `'inherited'`, the default, follows DEFAULTS.
 - **For one launch**: `cpb run --failover <name>` or `--no-failover`.
+- **Turning it off** reaches the sessions already running: the settings are
+  read again when a move is due. Only a launch with `--failover` still moves.
+  Turning it on counts from the next launch.
 - **The accounts** are DEFAULTS' `failover_accounts`, in the order you list
   them.
   - Only the ones the playbook may run on are used: its `USE ACCOUNT` list,

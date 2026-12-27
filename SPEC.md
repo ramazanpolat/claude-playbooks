@@ -1369,6 +1369,11 @@ cpb run --failover reviewer                          -- one launch; --no-failove
   watches it. Not for `cpb start`, `cpb play`, a sandboxed launch or one
   with `CPB_CONFIG_DIR` (`--failover` there is refused). `--no-failover`
   reads no setting, so one that cannot be read does not stop the launch.
+  A launch with failover on reads the settings again, by the same rule, when
+  a move is due: turned off since (in DEFAULTS or by the playbook), or no
+  longer readable, the session is not moved, and cpb says why once; the
+  accounts and the cap are the ones set by then. `--failover` still wins.
+  Turning it on does not reach a session launched without it.
   A launch that passes claude a flag a resume would not keep (any but the
   carried ones below, `--model`, `--resume`, `--continue`, `--fork-session`
   and the first prompt) has failover off and says so; `--failover` there,

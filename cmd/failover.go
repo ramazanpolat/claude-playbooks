@@ -135,6 +135,9 @@ type failoverWatch struct {
 	// since is when the launch started: only a limit line written after it
 	// is this launch's own to act on; an older one was the launch before's.
 	since time.Time
+	// reread is the failover settings as they are now, by the launch's own
+	// rule, and what decides them: they may have changed since it started.
+	reread func() (cfg failoverConfig, from string, err error)
 	// canRunOn checks, without changing anything, that the playbook may
 	// launch on an account from folder: every refusal a launch there gives.
 	canRunOn func(name, folder string) error
@@ -325,6 +328,9 @@ func (w *failoverWatch) check(claudePID int) *failoverCandidate {
 	if f.ProcStart == "" || !sameStart(procStartOf(claudePID), f.ProcStart) {
 		return decline("Claude Code's session file gives no start time that matches its process")
 	}
+	if why := w.refresh(); why != "" {
+		return decline(why)
+	}
 	if w.cfg.maxContext > 0 && tail.context == 0 {
 		return decline("failover_max_context is set and the context's size is not in the transcript's last 256 KiB")
 	}
@@ -366,6 +372,24 @@ func (w *failoverWatch) check(claudePID int) *failoverCandidate {
 		Context: tail.context, Outcome: "moved", sessionID: f.SessionID, model: model, resetsAt: l.resetsAt, folder: folder,
 		transcript: path, size: tfi.Size()}
 	return &failoverCandidate{sw: sw, mtime: tfi.ModTime(), procStart: f.ProcStart}
+}
+
+// refresh takes the failover settings as they are now, and says why the
+// session is not to be moved when failover is off by them or they cannot be
+// read.
+func (w *failoverWatch) refresh() string {
+	if w.reread == nil {
+		return ""
+	}
+	cfg, from, err := w.reread()
+	switch {
+	case err != nil:
+		return "the failover settings cannot be read now (" + printable(firstLine(err.Error())) + ")"
+	case !cfg.on:
+		return "failover is off now (" + failoverFromWords(from) + ")"
+	}
+	w.cfg = cfg
+	return ""
 }
 
 // resumeGuard is what a resume of id from folder would refuse, checked
@@ -774,6 +798,21 @@ func failoverWatchFor(in failoverWatchInput) (*failoverWatch, error) {
 	}
 	w := &failoverWatch{cfg: cfg, configDir: in.configDir, playbook: in.pb.Name, from: from,
 		fromClass: accountClass(from), launchDir: in.wd, episode: activeEpisode, since: failoverNow()}
+	w.reread = func() (failoverConfig, string, error) {
+		root := config.ResolvePlaybooksDir()
+		pb, err := playbook.Require(root, in.pb.Name)
+		if err != nil {
+			return failoverConfig{}, "", err
+		}
+		v := explainFailover(pb)
+		from := v.From
+		if v.NoSandbox != nil {
+			// Only a --no-sandbox launch of it is watched.
+			from = v.NoSandbox.From
+		}
+		cfg, err := failoverConfigFor(root, pb.Manifest, in.flagOn, in.flagOff)
+		return cfg, from, err
+	}
 	// The pre-check reads a --settings file as the relaunch will: by its
 	// path from the launch folder, not from the session's.
 	checkArgs := absSettingsArgs(in.claudeArgs)
@@ -820,7 +859,7 @@ func failoverWatchFor(in failoverWatchInput) (*failoverWatch, error) {
 		out := map[string]bool{}
 		root := config.ResolvePlaybooksDir()
 		full := fullKeys(readLatestFigures(root), time.Now())
-		for _, t := range cfg.accounts {
+		for _, t := range w.cfg.accounts {
 			sel := account.Selection{Name: t.name}
 			if t.name != account.Machine {
 				a, err := account.Read(account.Dir(root), t.name)
