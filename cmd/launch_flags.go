@@ -108,7 +108,7 @@ func launchLayer(flag, value string) (*manifest.Env, error) {
 			// The name only: what follows '=' may be a value.
 			return nil, fmt.Errorf("--block expects a variable name, got %q followed by a value", key)
 		}
-		if err := manifest.ValidateEnvKey(value); err != nil {
+		if err := manifest.ValidateBlockKey(value); err != nil {
 			return nil, err
 		}
 		return &manifest.Env{Block: []string{value}}, nil

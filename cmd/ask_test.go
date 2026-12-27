@@ -323,6 +323,7 @@ func TestAskGuards(t *testing.T) {
 		{[]string{"ALTER", "PLAYBOOK", "work", "RESET", "model"}, guardDestructive, "model"},
 		{[]string{"ALTER", "PLAYBOOK", "work", "SET", "login", "=", "isolated"}, guardCredential, "login"},
 		{[]string{"ALTER", "ENV", "plain", "SET", "ANTHROPIC_AUTH_TOKEN", "FROM", "keychain:x"}, guardCredential, "from the reference keychain:x"},
+		{[]string{"ALTER", "ENV", "plain", "SET", "OPENAI=" + madeUpKey, "AS", "PLAINTEXT"}, guardCredential, "stores OPENAI as plaintext"},
 		{[]string{"ALTER", "ENV", "plain", "BLOCK", "CLAUDE_CODE_OAUTH_TOKEN"}, guardCredential, "CLAUDE_CODE_OAUTH_TOKEN"},
 		{[]string{"CREATE", "PLAYBOOK", "rev", "FROM", "https://github.com/example/reviewer", "BRANCH", "main"}, guardFetch, "from https://github.com/example/reviewer BRANCH main"},
 		{[]string{"ALTER", "PLAYBOOK", "work", "ADD", "MARKETPLACE", "team", "FROM", "github:example/team-plugins"}, guardFetch, "github:example/team-plugins"},

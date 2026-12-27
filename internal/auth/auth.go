@@ -606,10 +606,17 @@ func SyncAccountMetadata(targetDir string) error {
 		return err
 	}
 	data = append(data, '\n')
-	if err := os.WriteFile(targetPath, data, 0600); err != nil {
+	// Through a link, to the file it names. Owner permissions stay as they
+	// are, never widened; group and others get none.
+	dest, err := linkDestination(targetPath)
+	if err != nil {
 		return err
 	}
-	return os.Chmod(targetPath, 0600)
+	mode := os.FileMode(0o600)
+	if info, err := os.Stat(dest); err == nil {
+		mode &= info.Mode().Perm()
+	}
+	return writeFileWithMode(dest, data, mode)
 }
 
 func credentialsFileUsable(path string) (bool, error) {

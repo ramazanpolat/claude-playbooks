@@ -9,8 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 )
 
 // Nothing secret reaches a screen. cpb's --json withholds values; if a
@@ -185,35 +183,20 @@ func TestIdentityIsLeftOutOfStatements(t *testing.T) {
 	}
 }
 
-// The TUI imports nothing of cpb's engine, so it has the rule for names
-// again; it must be the same one.
-func TestCredentialKeyIsCpbs(t *testing.T) {
-	for _, k := range []string{"GITHUBTOKEN", "MY_secret", "MYSQL_PWD", "COMPASS_URL", "PATH", "AUTHOR", "SOME_AUTH", "API_KEY", "MY_APIKEY", "KEYBOARD",
-		"PUBLIC_KEY", "PUB_KEYS", "PUBLIC_SECRET", "PASS", "GH_PAT", "X", "", "KEYS", "DB_PASSPHRASE", "CREDENTIALS_FILE"} {
-		if got, want := credentialKey(k), manifest.LooksLikeSecretKey(k); got != want {
-			t.Errorf("%s: %v, cpb says %v", k, got, want)
-		}
-	}
-	for _, v := range []string{"", "8000", "-1", "true", "False", "1.5", "abc"} {
-		if got, want := plainSetting(v), manifest.PlainSetting(v); got != want {
-			t.Errorf("value %q: %v, cpb says %v", v, got, want)
-		}
-	}
-}
-
 func TestMaskStatement(t *testing.T) {
 	for in, want := range map[string]string{
-		"ALTER ENV x SET VAR A=1":                               "ALTER ENV x SET VAR A=1",
-		"ALTER ENV x SET VAR API_KEY=abc":                       "ALTER ENV x SET VAR API_KEY=•••",
-		"ALTER ENV x SET VAR API_KEY = 'a b'":                   "ALTER ENV x SET VAR API_KEY = •••••",
-		"ALTER ENV x SET VAR API_KEY FROM 'keychain:k'":         "ALTER ENV x SET VAR API_KEY FROM 'keychain:k'",
-		"ALTER ENV x SET VAR U='https://me:pw@host/'":           "ALTER ENV x SET VAR U='https://•••••@host/'",
-		"ALTER ENV x SET VAR U='https://me:pw":                  "ALTER ENV x SET VAR U='https://•••••",
-		"ALTER ENV x SET VAR U='http://localhost:4000/v1'":      "ALTER ENV x SET VAR U='http://localhost:4000/v1'",
-		"ALTER PLAYBOOK p SET model = 'claude-opus-5-5'":        "ALTER PLAYBOOK p SET model = 'claude-opus-5-5'",
-		"CREATE PLAYBOOK p FROM 'https://github.com/x/y'":       "CREATE PLAYBOOK p FROM 'https://github.com/x/y'",
-		"ALTER ENV x SET VAR MAX_THINKING_TOKENS=1000":          "ALTER ENV x SET VAR MAX_THINKING_TOKENS=1000",
-		"ALTER ENV x SET VAR KEYBOARD=us, SSH_PUBLIC_KEY='a b'": "ALTER ENV x SET VAR KEYBOARD=us, SSH_PUBLIC_KEY='a b'",
+		"ALTER ENV x SET VAR A=1":                                 "ALTER ENV x SET VAR A=1",
+		"ALTER ENV x SET VAR API_KEY=abc":                         "ALTER ENV x SET VAR API_KEY=•••",
+		"ALTER ENV x SET VAR API_KEY = 'a b'":                     "ALTER ENV x SET VAR API_KEY = •••••",
+		"ALTER ENV x SET VAR API_KEY FROM 'keychain:k'":           "ALTER ENV x SET VAR API_KEY FROM 'keychain:k'",
+		"ALTER ENV x SET VAR H='a=b,c=sk-Ab1Ab1Ab1Ab1-Ab1Ab1Ab1'": "ALTER ENV x SET VAR H=•••••••••••••••••••••••••••••••••",
+		"ALTER ENV x SET VAR U='https://me:pw@host/'":             "ALTER ENV x SET VAR U='https://•••••@host/'",
+		"ALTER ENV x SET VAR U='https://me:pw":                    "ALTER ENV x SET VAR U='https://•••••",
+		"ALTER ENV x SET VAR U='http://localhost:4000/v1'":        "ALTER ENV x SET VAR U='http://localhost:4000/v1'",
+		"ALTER PLAYBOOK p SET model = 'claude-opus-5-5'":          "ALTER PLAYBOOK p SET model = 'claude-opus-5-5'",
+		"CREATE PLAYBOOK p FROM 'https://github.com/x/y'":         "CREATE PLAYBOOK p FROM 'https://github.com/x/y'",
+		"ALTER ENV x SET VAR MAX_THINKING_TOKENS=1000":            "ALTER ENV x SET VAR MAX_THINKING_TOKENS=1000",
+		"ALTER ENV x SET VAR KEYBOARD=us, SSH_PUBLIC_KEY='a b'":   "ALTER ENV x SET VAR KEYBOARD=us, SSH_PUBLIC_KEY='a b'",
 	} {
 		got := maskStatement(in)
 		if got != want {

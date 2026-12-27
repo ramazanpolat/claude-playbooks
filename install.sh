@@ -5,8 +5,10 @@ set -e
 # lookup at all), CPB_INSTALL_DIR, CPB_INSTALL_DEFAULT_DIR,
 # CPB_INSTALL_REPO, CPB_INSTALL_ASSET_PREFIX, CPB_INSTALL_DOWNLOAD_BASE,
 # CPB_INSTALL_URL, CPB_INSTALL_LATEST_URL (the page whose redirect names the
-# latest release) and CPB_INSTALL_API_BASE (where the latest release is
-# looked up when that redirect does not answer). A GITHUB_TOKEN in the
+# latest release), CPB_INSTALL_API_BASE (where the latest release is
+# looked up when that redirect does not answer) and
+# CPB_INSTALL_ALLOW_UNVERIFIED (1 installs a download that no checksum
+# vouches for, instead of refusing it). A GITHUB_TOKEN in the
 # environment authenticates the API lookup on GitHub's own API, never on
 # another base, and never the redirect.
 REPO="${CPB_INSTALL_REPO:-ramazanpolat/claude-playbooks}"
@@ -160,12 +162,27 @@ trap 'exit 143' TERM
 
 fetch "$URL" "$TMP_FILE"
 
+# unverified WHY: nothing vouches for the download. It is refused, unless
+# CPB_INSTALL_ALLOW_UNVERIFIED=1 asks for it anyway.
+unverified() {
+  if [ "${CPB_INSTALL_ALLOW_UNVERIFIED:-}" = 1 ]; then
+    echo "Warning: $1; installing it unverified (CPB_INSTALL_ALLOW_UNVERIFIED=1)"
+    return 0
+  fi
+  echo "Error: $1, so nothing vouches for the download. Nothing was installed."
+  echo "Try again later, or install it unverified:"
+  echo "  curl -fsSL https://raw.githubusercontent.com/${REPO}/main/install.sh | CPB_INSTALL_VERSION=${LATEST} CPB_INSTALL_ALLOW_UNVERIFIED=1 sh"
+  exit 1
+}
+
 # Verify against the release's SHA256SUMS. A genuine mismatch, conflicting
 # hashes for the asset, or an entry for it that is not a hash, aborts; the
-# unverifiable cases (no sums published, the asset not listed, no sha256
-# tool, CPB_INSTALL_URL override) warn and continue — the sums travel
-# over the same channel as the binary, so they guard against corruption
-# and truncation, not a compromised host.
+# unverifiable cases (no sums published or readable, the asset not listed,
+# no sha256 tool) abort too, unless CPB_INSTALL_ALLOW_UNVERIFIED=1. A
+# CPB_INSTALL_URL names an asset of no release, so there is no list to ask:
+# it warns and continues. The sums travel over the same channel as the
+# binary, so they guard against corruption and truncation, not a
+# compromised host.
 if [ -n "${CPB_INSTALL_URL:-}" ]; then
   echo "Warning: CPB_INSTALL_URL override in use; skipping checksum verification"
 else
@@ -173,14 +190,18 @@ else
   SUMS_FILE=$(mktemp "${TMPDIR:-/tmp}/cpb-sums.XXXXXX")
   if fetch "${DOWNLOAD_BASE_URL}/${LATEST}/SHA256SUMS" "$SUMS_FILE" 2>/dev/null; then
     SUMS=$(cat "$SUMS_FILE")
+    SUMS_WHY=""
+  elif [ "$FETCH_CODE" = 404 ]; then
+    SUMS_WHY="${LATEST} publishes no SHA256SUMS"
   else
-    SUMS=""
+    SUMS_WHY="the SHA256SUMS of ${LATEST} could not be fetched (HTTP ${FETCH_CODE})"
   fi
   rm -f "$SUMS_FILE"; SUMS_FILE=""
-  if [ -n "$SUMS" ]; then
+  if [ -z "$SUMS_WHY" ]; then
     # Lowercased: sums files may carry uppercase hex, the tools emit lower.
     # sha256sum text mode writes "hash  name"; --binary mode "hash *name".
-    lines=$(printf '%s\n' "$SUMS" | awk -v a="$ASSET" '$2==a || $2=="*"a {print $1}' | tr 'A-F' 'a-f')
+    # A CRLF list says the same: awk drops the carriage returns.
+    lines=$(printf '%s\n' "$SUMS" | awk -v a="$ASSET" '{gsub(/\r/, "")} $2==a || $2=="*"a {print $1}' | tr 'A-F' 'a-f')
     want=$(printf '%s\n' "$lines" | grep . | sort -u || true)
     if command -v sha256sum >/dev/null 2>&1; then
       got=$(sha256sum "$TMP_FILE" | awk '{print $1}')
@@ -190,7 +211,7 @@ else
       got=""
     fi
     if [ -z "$want" ]; then
-      echo "Warning: ${ASSET} not listed in SHA256SUMS; skipping checksum verification"
+      unverified "${ASSET} is not listed in the SHA256SUMS of ${LATEST}"
     elif printf '%s\n' "$want" | grep -qvE '^[0-9a-f]{64}$'; then
       # An entry for this asset that is not a hash cannot vouch for it.
       echo "Error: malformed SHA256SUMS entry for ${ASSET} ${LATEST}; refusing a binary that cannot be verified"
@@ -201,7 +222,7 @@ else
       echo "Error: checksum mismatch for ${ASSET} ${LATEST}: SHA256SUMS lists conflicting hashes for it"
       exit 1
     elif [ -z "$got" ]; then
-      echo "Warning: no sha256 tool found; skipping checksum verification"
+      unverified "this machine has neither sha256sum nor shasum"
     elif [ "$want" != "$got" ]; then
       echo "Error: checksum mismatch for ${ASSET} ${LATEST}"
       echo "  expected: $want"
@@ -211,7 +232,7 @@ else
       echo "Checksum verified (sha256)."
     fi
   else
-    echo "Warning: no SHA256SUMS published for ${LATEST}; skipping checksum verification"
+    unverified "$SUMS_WHY"
   fi
 fi
 

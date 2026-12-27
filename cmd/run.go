@@ -287,7 +287,7 @@ func fileSize(path string) int64 {
 
 func runRunOnce(cmd *cobra.Command, args []string) error {
 	original := args
-	rest, err := takePlaybooksDirArg(args)
+	rest, err := takeGlobalFlags(args)
 	if err != nil {
 		return err
 	}

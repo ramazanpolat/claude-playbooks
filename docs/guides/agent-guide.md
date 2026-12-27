@@ -116,7 +116,7 @@ cpb run demo --version
 rm -rf /tmp/pb-$$
 ```
 
-Before a statement, only `--playbooks-dir` and `--launcher-dir` are accepted. `run`, `start` and `update` accept `--playbooks-dir` before the name as well. Env sets are resolved from the same root (`<root>/.env-sets/`).
+Before a statement, only `--playbooks-dir` and `--launcher-dir` are accepted. `run`, `start` and `update` accept both before the name as well. Env sets are resolved from the same root (`<root>/.env-sets/`).
 
 ## Run inside a Docker Sandbox
 

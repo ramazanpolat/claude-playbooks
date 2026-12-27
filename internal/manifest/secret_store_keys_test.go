@@ -27,11 +27,12 @@ func TestSecretStoreKeysAreReserved(t *testing.T) {
 			t.Errorf("%s in an --env-file: %v", k, err)
 		}
 	}
-	// The prefix alone reserves nothing beside it.
-	for _, k := range []string{"CPB_SECRET_STOREX", "MY_CPB_SECRET_STORE_X"} {
-		if err := ValidateEnvKey(k); err != nil {
-			t.Errorf("%s: %v", k, err)
-		}
+	// A name beside the family is cpb's own too, but not a store setting.
+	if err := ValidateEnvKey("CPB_SECRET_STOREX"); err == nil || strings.Contains(err.Error(), "secret-store") {
+		t.Errorf("CPB_SECRET_STOREX: %v", err)
+	}
+	if err := ValidateEnvKey("MY_CPB_SECRET_STORE_X"); err != nil {
+		t.Errorf("MY_CPB_SECRET_STORE_X: %v", err)
 	}
 }
 

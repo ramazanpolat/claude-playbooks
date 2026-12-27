@@ -117,9 +117,10 @@ func suppliesToken(menv *manifest.Env) bool {
 // replace any inherited value, unset entries are dropped. The token variable
 // is excluded from BOTH directions here because resolveToken has already
 // folded it into the token decision and PrepareLaunchEnv places it itself.
-// A reserved key is never applied, in either direction, whatever put it in
-// the block: what the environment holds for it stays (CPB_SECRET_HELPER,
-// the person's own), and bindOwnEnv decides the rest.
+// A reserved key is never set, and one that cannot be blocked
+// (manifest.IsUnblockableEnvKey) is never dropped, whatever put it in the
+// block: what the environment holds for it stays (CPB_SECRET_HELPER, the
+// person's own), and bindOwnEnv decides the rest.
 func applyManifestEnv(environ []string, menv *manifest.Env) []string {
 	if menv.Empty() {
 		return environ
@@ -131,7 +132,7 @@ func applyManifestEnv(environ []string, menv *manifest.Env) []string {
 		}
 	}
 	for _, key := range menv.Block {
-		if key != OAuthTokenEnv && !manifest.IsReservedEnvKey(key) {
+		if key != OAuthTokenEnv && !manifest.IsUnblockableEnvKey(key) {
 			keys = append(keys, key)
 		}
 	}

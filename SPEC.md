@@ -998,11 +998,13 @@ disambiguates.
   (`manifest.RefRefusedKeys`) and is empty today.
 
 **The grammar refuses a credential-looking literal**: a
-`SET [VAR] K=V` whose key looks like a credential (the rule SHOW uses to
-redact: `TOKEN`, `SECRET`, `PASSWORD`, `AUTH`, `*_KEY`, …) is
+`SET [VAR] K=V` whose key looks like a credential, or whose value has a
+known credential's shape whatever its key (`SET VAR OPENAI=sk-…`), is
 refused, naming the key and never the value, and pointing at
-`SET K FROM '<ref>'`. A value that cannot be a secret is let through: empty,
-an integer, or `true`/`false`, so `SET VAR MAX_THINKING_TOKENS=8000` works.
+`SET K FROM '<ref>'`. Both rules are the ones SHOW redacts by (see
+[Redaction](#redaction)). Under a credential's name, a value that cannot be
+a secret is let through: empty, an integer of at most 18 digits, or
+`true`/`false`, so `SET VAR MAX_THINKING_TOKENS=8000` works.
 **`AS PLAINTEXT` stores one knowingly**, for a pilot
 without a secret helper: `SET VAR SENTRY_AUTH_TOKEN=… AS PLAINTEXT` (an
 account's credential the same way: `CREATE ACCOUNT … SET …, auth_token = '…'
@@ -2016,11 +2018,18 @@ and, for a remote server, its request headers (`HEADER`). `DROP MCP SERVER
   the session's environment, as every `SET … FROM` value is, and in no file.
   A header's reference resolves to the whole value: store
   `Bearer <token>`, not the bare token.
-- **Credentials take a reference, always.** A credential-looking `VAR` key or
-  `HEADER` name (the variable rule, plus `Authorization`, `Proxy-Authorization`
-  and `Cookie`) must use `FROM '<ref>'`; a literal is refused, and `AS
+- **Credentials take a reference, always.** A `VAR` or a `HEADER` whose name
+  looks like a credential's (the variable rule; for a header also
+  `Authorization`, `Proxy-Authorization` and `Cookie`), or whose value has a
+  known credential's shape ([Redaction](#redaction)), must use
+  `FROM '<ref>'`. A header's value is one too when it is `Bearer ` or
+  `Basic ` and 20 or more token characters, whatever they are; `Basic
+  authentication is required` and `Bearer ${TOKEN}` are written as given.
+  A literal is refused, and `AS
   PLAINTEXT` is not accepted on an MCP server, because the literal would be
-  written into Claude's config. Other literals are written as given.
+  written into Claude's config. `COMMAND`, `ARGS` and `URL` are not judged
+  this way (a `URL` with `user:password@` is refused): they are written and
+  shown as given, so a credential does not belong there.
 - `DROP MCP SERVER` also forgets the references it derived.
 - **Visible.** `SHOW PLAYBOOK --json` has `"mcp_servers"`: name, transport,
   command and args or URL, and env and headers as variable objects (a
@@ -2633,12 +2642,12 @@ than answer.
 
 ### Redaction
 
-A `set` key that looks like a credential
+A `set` entry whose key or value looks like a credential
 prints a masked value instead of the resolved one, everywhere a `set` entry
 is shown: `SHOW PLAYBOOK`, `SHOW ENV`, `EXPLAIN PLAYBOOK` and the TUI. There is no separate per-field
 secret marker in an env set's TOML (its `set` is a plain
-`map[string]string`); a key-name heuristic (case-insensitive) is what decides
-it, in three rules, each as wide as it can be without swallowing an obvious
+`map[string]string`), so two heuristics decide: the key's name, and the
+value's shape (below). The name rule (case-insensitive) is three rules, each as wide as it can be without swallowing an obvious
 non-secret:
 
 | Rule | Matches | Because | Cost |
@@ -2653,8 +2662,33 @@ an over-redacted ordinary key costs one masked value. A bare `PWD` is masked on
 those terms -- it usually names the working directory, but it could name a
 password, and guessing "directory" is the assumption that leaks.
 
-**A credential inside a connection URL is masked from the value**, since no
-rule above can see it: `DATABASE_URL`, `REDIS_URL`, `AMQP_URL` and
+**A value with a known credential's shape is masked whatever its key**
+(`OPENAI=sk-…`), wherever in the value it stands
+(`OTEL_EXPORTER_OTLP_HEADERS='Authorization=Bearer …'`). Each shape is a start
+and what must follow it:
+
+| Shape | Starts with |
+|---|---|
+| Anthropic key | `sk-ant-api03-` and its other kinds (`admin`, `oat`, `ort`, `sid`) |
+| API key | `sk-`, `rk-`, then a random part |
+| GitHub, GitLab token | `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`; `glpat-` |
+| Slack token | `xoxb-`, `xoxp-` and the other `xox?-` kinds |
+| AWS access key, Google API key | `AKIA`, `ASIA`; `AIza` |
+| Hugging Face, npm token | `hf_`, `npm_` |
+| JSON web token | `eyJ`, three parts with dots |
+| `Authorization` value | `Bearer `, then a random part; `Basic `, then the base64 of `user:password` |
+
+A random part is what no one types as a word: 8 or more letters and digits
+in a row with a capital, a small letter and a digit among them, or 24 or
+more with a digit. So `sk-data-pipeline-configuration-v2` is a name.
+
+This rule is narrow where the name rule is wide: a long run of letters and
+digits alone is as often a commit, a digest or an id, so it is shown. A
+credential of no known shape under a plain name is therefore shown too;
+name the variable for what it holds, or store a reference.
+
+**A credential inside a connection URL is masked from the value**, since
+neither rule above can see it: `DATABASE_URL`, `REDIS_URL`, `AMQP_URL` and
 `MONGODB_URI` name nothing secret while carrying a password. Only the URL's
 userinfo is masked, not the whole value -- the scheme, host and database stay
 legible, because a wholly masked `DATABASE_URL` would train the pilot to read
@@ -2685,7 +2719,8 @@ an ordinary callback URL is mangled as though it carried a credential.
 ```
 
 A credential in a URL **query parameter** (`?password=`, a presigned
-signature) is **not** covered: recognising one needs per-scheme parameter
+signature) is **not** covered, unless its value has a known shape:
+recognising one needs per-scheme parameter
 knowledge, and a list of parameter names would go stale the way a list of key
 names does.
 
@@ -2704,8 +2739,9 @@ Variables:    SENTRY_AUTH_TOKEN=<plaintext, 43 chars>
 The JSON forms (`SHOW … --json`, `EXPLAIN … --json`, `SELECT … --json`)
 carry no value for such a variable, only `redacted` and `plaintext`, and
 `SHOW CREATE` writes `<withheld>`. No form prints the resolved value. A key that
-does not match the heuristic (`SENTRY_URL` above) is shown as it is,
-except for a credential in a URL's userinfo, which is masked as above.
+does not match the name rule (`SENTRY_URL` above) is shown as it is,
+except for a value with a credential's shape, and for a credential in a
+URL's userinfo, both masked as above.
 
 ## SELECT
 
@@ -3462,7 +3498,7 @@ File rules:
 
 `--dry-run` does step 1 and reports what step 2 would do, judging each
 statement against the files as they are plus what earlier statements, in
-any of the files, would have created.
+any of the files, would have created, set, renamed or dropped.
 The dry run refuses what the run would refuse about names: a `RENAME TO`
 onto an existing playbook, a launcher another playbook answers to, and a
 launcher that cannot be created (see *Launchers*). Names are judged against
@@ -3826,7 +3862,7 @@ Every launch (`run`, `start`, launcher dispatch) prepares the config directory's
 
 1. **Isolation wins.** If the nearest manifest walking up from the config directory has `isolated_login = true`, or `CPB_ISOLATED_LOGIN=true` is set: detach a symlinked `.credentials.json` (the target file survives), sync no account metadata, strip `CLAUDE_CODE_OAUTH_TOKEN` and the plan descriptors (`CLAUDE_CODE_SUBSCRIPTION_TYPE`, `CLAUDE_CODE_RATE_LIMIT_TIER`) from the child environment. A Claude token the launch's account supplies (`claude_token`, a value or a reference) is honoured as the playbook's own token: injected, with the playbook's own login kept out of the run; so is an account that uses no Claude login at all, without a token. **On macOS** (the login lives in the Keychain) a launch whose isolated playbook holds a login of its own -- a grant in its store file (a link to the shared store is not its own; isolation detaches it), a grant set aside, or its Keychain item; a store or Keychain that cannot be read counts as holding one -- stays in place with Claude Code 2.1.225 or newer (since v4.3.2): the token outranks any stored login, and that claude keeps it on a 401 instead of adopting the login, so nothing is set aside. With an older claude, or one whose version cannot be told, the launch is refused before anything changes, and again after the credential sync, so a login that arrives in between is refused too, never stripped, naming where the login is, the version, and the fixes (`claude update`, `cpb run --account <account> <name>` with an account it lists that uses its login, or `/logout` in it). **Elsewhere** the `claudeAiOauth` grant is moved from the store into `.credentials.json.cpb-aside` (mode `0600`) for the run, other keys staying. The launch is refused, never warned about, when the grant cannot be set aside, when the store cannot be read (it may hold one), or when a login is still reachable once it is (a store that is a link to another login, or the machine's own store, which is never moved). Every token run holds `.credentials.json.cpb-run.lock` shared until it returns and records its session's pid in `.credentials.json.cpb-run.pids`, so a session whose cpb was killed alone keeps its run live. The grant goes back into the store when the last such run ends (no lock held, no recorded session alive), merged with whatever the store holds then; each launch of the isolated playbook first puts back a grant no live run holds (one a killed run left). A store holding a grant again by then keeps it, and the one aside is kept as `.credentials.json.cpb-aside-<YYYY-MM-DD-HH_MM_SS>` (with `-<n>` when that name is taken; an archive is never replaced), with one stderr line. Moves are serialised by `.credentials.json.cpb-aside.lock`. A grant set aside counts as the playbook's own login (`SET login = 'shared'` stays refused), and its account state is not purged while it is aside. When the isolated playbook holds no login of its own (no grant in its store) and its block sets no token, the Anthropic account state in its `.claude.json` is removed as well: `oauthAccount`, `cachedGrowthBookFeatures`, `cachedGrowthBookFeaturesAt`, `cachedExperimentFeatures`, `cachedExperimentData`, `passesEligibilityCache`, `cachedExtraUsageDisabledReason`. Rationale: Claude Code enables its claude.ai-hosted tools (Artifact and friends) from those cached flags regardless of `ANTHROPIC_BASE_URL`, so a playbook routed to another backend that once ran as the global account keeps sending them; since Claude Code 2.1.265 the Artifact tool's schema is rejected by at least one such backend (GLM, `400` code `1210`) and every interactive turn fails. A playbook that logs in on its own regenerates the state, so nothing of value is lost; an unreadable `.claude.json` leaves it in place and is reported as an advisory warning. `auth status` shows the pending removal as `no login; stale account state, purged at launch`, judged as the launch will see it: a grant reached only through a symlinked shared store does not count, since isolation detaches that link first (`stale account state, purged at launch (the shared login is detached at launch)`). A store that cannot be read or parsed leaves the state in place with an advisory warning, since it may hold a login. The rewrite keeps the file's owner permissions masked to `0600`, never widening a read-only state file.
 2. **Token active?** True when the flattened layers (the launch's account included, last) set `CLAUDE_CODE_OAUTH_TOKEN` to a non-empty value or a reference, else when `~/.config/claude-code/oauth-token` (overridable via `CPB_OAUTH_TOKEN_FILE`) is non-empty; false when the flattened layers block it, regardless of the rest. A token the process environment carries never counts (since v4.2.0): every launch removes it, as it does every variable an account owns.
-3. **Token path.** The plan descriptors (`CLAUDE_CODE_SUBSCRIPTION_TYPE`, `CLAUDE_CODE_RATE_LIMIT_TIER`) are appended from the global account's store only when the token IS the machine-global one, read from the token file by this launch, and only for the descriptors the shell did not already export: an explicit export is the pilot's deliberate act and outranks what is inferred from disk (a Team seat needs exactly that, its real `subscriptionType` is not a value the picker accepts). A token the launch's account supplies (`claude_token`, reported as `playbook-token`) belongs to some other account, so the global descriptors are neither appended nor inherited. A token exported in the shell is removed before any of this (step 2) and never decides anything. Then: keep a regular-file store's grant before the quarantine strips it: the machine's own account's grant goes over the machine store when it is newer (as on the no-token path), and any other login, one not confirmed as the machine's account, one with no machine store to compare with, or one that cannot be ordered against the machine store's is copied to `.credentials.json.cpb-own-<YYYY-MM-DD-HH_MM_SS>` with one stderr line (its account state backed up and removed, as on the no-token path); then quarantine the playbook's stored `claudeAiOauth` grant (other keys such as `mcpOAuth` survive; a symlinked store is detached, never written through; the global store is never quarantined — identity is decided with symlinks resolved and `os.SameFile` for the directory and for the credentials file itself, so `start <symlink-to-~/.claude>`, a linked registration of it, or a config directory whose store is the target of a symlinked `~/.claude/.credentials.json` are all recognised as the global store), sync non-secret account metadata into `.claude.json` so an interactive start presents as logged in, and inject the token (replacing any inherited entry); the descriptor rule above then applies. Rationale: under token auth Claude Code never refreshes a stored grant, and its 401-recovery path adopts a differing stored `accessToken` over the environment token; an expired stored grant would replace a working token with a dead one.
+3. **Token path.** The plan descriptors (`CLAUDE_CODE_SUBSCRIPTION_TYPE`, `CLAUDE_CODE_RATE_LIMIT_TIER`) are appended from the global account's store only when the token IS the machine-global one, read from the token file by this launch, and only for the descriptors the shell did not already export: an explicit export is the pilot's deliberate act and outranks what is inferred from disk (a Team seat needs exactly that, its real `subscriptionType` is not a value the picker accepts). A token the launch's account supplies (`claude_token`, reported as `playbook-token`) belongs to some other account, so the global descriptors are neither appended nor inherited. A token exported in the shell is removed before any of this (step 2) and never decides anything. Then: keep a regular-file store's grant before the quarantine strips it: the machine's own account's grant goes over the machine store when it is newer (as on the no-token path), and any other login, one not confirmed as the machine's account, one with no machine store to compare with, or one that cannot be ordered against the machine store's is copied to `.credentials.json.cpb-own-<YYYY-MM-DD-HH_MM_SS>` with one stderr line (its account state backed up and removed, as on the no-token path); then quarantine the playbook's stored `claudeAiOauth` grant (other keys such as `mcpOAuth` survive; a symlinked store is detached, never written through; the global store is never quarantined — identity is decided with symlinks resolved and `os.SameFile` for the directory and for the credentials file itself, so `start <symlink-to-~/.claude>`, a linked registration of it, or a config directory whose store is the target of a symlinked `~/.claude/.credentials.json` are all recognised as the global store), sync non-secret account metadata into `.claude.json` (whole, by a temporary file renamed over it, or over the file it links to, at its owner permissions) so an interactive start presents as logged in, and inject the token (replacing any inherited entry); the descriptor rule above then applies. Rationale: under token auth Claude Code never refreshes a stored grant, and its 401-recovery path adopts a differing stored `accessToken` over the environment token; an expired stored grant would replace a working token with a dead one.
 4. **No-token path.** `SyncCredentials`: the playbook's `.credentials.json` becomes a symlink to the global `~/.claude/.credentials.json`. Where the login lives in that plaintext file (Linux), `/login` in any playbook is visible to all, and Claude Code refreshes the shared grant itself; it writes its store by rename, so a refresh or `/login` in a shared playbook leaves a regular file in place of the link. **On macOS it is different**; each statement below names its source. *Documented* (Claude Code docs, *Credential management*): with `CLAUDE_CONFIG_DIR` set, the macOS Keychain entry is keyed to that directory, and the directory's `.credentials.json` is a fallback used when the Keychain rejects a write. *Issue-level* (public issue [anthropics/claude-code#93051](https://github.com/anthropics/claude-code/issues/93051), Claude Code 2.1.261-2.1.263): the Keychain is read first, and the file only when that read returns nothing; so a shared playbook reads its own item first, and the linked file only seeds a playbook that has no item yet. *Implied, not stated* (the Claude Code docs' troubleshooting page and the 2.1.136 changelog): OAuth refresh tokens rotate, and parallel sessions coordinate renewal only within one config directory. *Observed* (macOS, Claude Code 2.1.322, 2026-11-10): a shared playbook's refresh lands in its own Keychain item, named `Claude Code-credentials-` plus 8 hex digits derived from its config directory, and leaves no file; its `.credentials.json` stays the link. Sync never reads that item. *Not established*: whether rotation invalidates a copy in another directory in every case. A target that is the global directory by identity, or whose store is the global file itself, is left untouched. A regular file in place of the link is judged before the link replaces it. A file with no account grant never overwrites the global store. A grant-bearing file becomes the machine's login when there is none, and is copied over it when it is the machine's own account and newer. Before anything is written, sync compares every candidate for the shared store (on macOS the machine's Keychain item `Claude Code-credentials`, the shared store itself, and such a file of the machine's own account) and writes the one whose grant expires last (`claudeAiOauth.expiresAt`), only when its bytes differ from the store's, through a temporary file in the same directory that is renamed over the store. When it cannot tell which is newest (a value with no expiry, one that does not parse, or two different values with the same expiry), it writes nothing, leaves the playbook's file and account state as they are, and prints one stderr line naming the sources and the reason; when the shared store itself does not parse, the line also says to remove it and what writes it again (the next sync, from the machine's Keychain item when it holds a login). Whatever it decides, a shared store whose mode grants group or others any permission is made `0600` in place: only the mode changes, never the bytes, the file or its time (a store already owner-only is not touched), and a mode that cannot be changed is reported in one stderr line. Sync never writes the Keychain, never truncates the shared store in place, and never replaces a newer login with an older one. The machine's account is the one its state names: `~/.claude.json` (what a raw `claude` keeps) whenever it exists, `~/.claude/.claude.json` (what a launch with `CLAUDE_CONFIG_DIR=~/.claude` keeps) only when it does not; an unreadable `~/.claude.json` is an error, never a fallback, and when both files name an account and the accounts differ, the machine's account is unconfirmed, since either may be stale. Any other login, or one that cannot be confirmed as the machine's account, is set aside: renamed to `.credentials.json.cpb-own-<YYYY-MM-DD-HH_MM_SS>`, its account state backed up to `.claude.json.cpb-backup-<…>` and removed, with one stderr line naming the kept file and `ALTER PLAYBOOK <name> SET login = 'isolated'` as the way to keep that account there. Nothing is deleted.
 
 **The account** (since v4.2.0) is decided before all of this, so a refused launch changes nothing: which account the launch runs on, that no other layer or settings file sets one of its variables, and that a login it does not use can be kept out (see *CREATE / ALTER / DROP ACCOUNT*). Its variables are the launch's last layer, so the steps above see them as they see any layer: a `claude_token` account is the playbook's own token, and an account that uses no Claude login runs the isolated path with the playbook's own login kept out.
@@ -3854,7 +3890,11 @@ A **bare inherited `CLAUDE_CONFIG_DIR` is discarded**. The opt-in is deliberatel
 
 `CPB_CONFIG_DIR` is a **reserved key**, like `CLAUDE_CONFIG_DIR`: a manifest `[env]` block, an env set, `--env` and `--env-file` all refuse it (`CPB_CONFIG_DIR is managed by cpb and cannot be overridden`). Declaring it could never redirect the launch that declares it — the request is read from the process environment before any layer is applied — but it would place the variable in the child's environment, from where it *would* redirect a further launch made inside the session. A key that cannot do the thing it names, yet silently affects the next launch, is refused outright.
 
-`CPB_SECRET_FILE_STORE` and every `CPB_SECRET_STORE_*` are reserved keys too (since v4.7.0), refused the same way with `<key> is cpb's own secret-store setting and cannot be declared: set CPB_SECRET_FILE_STORE=1 in the environment of the one machine that needs it, never in a playbook`. A launch drops both from the environment of every helper and every launched program, whatever set them, so the file-store opt-in is not passed into a session: a cpb started inside one has none. `CPB_SECRET_HELPER` is reserved too (since v4.7.0), refused with `CPB_SECRET_HELPER is yours to set and cannot be declared in a playbook, a recipe or an env set: set it in your own shell, or use ALTER DEFAULTS SET secret_helper`. It is not dropped: what your own environment holds reaches the session. A settings file's `env` (the playbook's `settings.json`, the working folder's `.claude/settings.json` and `settings.local.json`, `--settings`) that sets a reserved key refuses the launch. A launch never applies a layer's value or block for a reserved key. `CPB_PLAYBOOKS_DIR` is reserved too (since v4.7.0), refused with `CPB_PLAYBOOKS_DIR is yours to set and cannot be declared in a playbook, a recipe or an env set: set it in your own shell`; like `CPB_SECRET_HELPER` it is not dropped, so what your own environment holds reaches the session. A `.playbook` or env set that already holds `CPB_SECRET_HELPER`, `CPB_SECRET_FILE_STORE`, a `CPB_SECRET_STORE_*` or `CPB_PLAYBOOKS_DIR` (an earlier release let a layer declare them) still reads, so it can be shown, changed and dropped: in a block list the name has no effect, is not shown, and is gone on the next write; as a value or a reference it refuses a launch that would use it, naming the file and the statement that removes it (`ALTER PLAYBOOK <name> UNSET VAR <key>`, `ALTER ENV <name> UNSET <key>`), which takes these names. A file holding any other reserved key is refused when read, as before.
+**Every name that starts with `CPB_` is a reserved key**, for the same reason, whether cpb reads it today or not: it is a setting of cpb itself, taken from the environment of the person who runs it (`CPB_UPDATE_REPO`, `CPB_CLICKHOUSE`, `CPB_ASK_MODEL`), and never from a layer. A layer that declares one is refused with `<key> is cpb's own, as every name that starts with CPB_, and cannot be declared in a playbook, a recipe or an env set: set it in your own shell`. What your own environment holds reaches the session, unless a layer blocks it: `BLOCK VAR`, an env set's `BLOCK`, `--block` and a stored block list declare nothing, they only leave a variable out, so they may name a `CPB_` variable. The names they refuse are `CLAUDE_CONFIG_DIR`, `CPB_CONFIG_DIR`, `CPB_PLAYBOOKS_DIR`, `CPB_SECRET_HELPER`, `CPB_SECRET_FILE_STORE` and `CPB_SECRET_STORE_*`, whose place in a launch cpb decides. The one `CPB_` family a layer may set is `CPB_MCP_*`, the names `ADD MCP SERVER … FROM '<ref>'` derives and stores in the playbook's own layer. These keys have more to them:
+
+`CPB_SECRET_FILE_STORE` and every `CPB_SECRET_STORE_*` (since v4.7.0) are refused with `<key> is cpb's own secret-store setting and cannot be declared: set CPB_SECRET_FILE_STORE=1 in the environment of the one machine that needs it, never in a playbook`. A launch drops both from the environment of every helper and every launched program, whatever set them, so the file-store opt-in is not passed into a session: a cpb started inside one has none. `CPB_SECRET_HELPER` is reserved too (since v4.7.0), refused with `CPB_SECRET_HELPER is yours to set and cannot be declared in a playbook, a recipe or an env set: set it in your own shell, or use ALTER DEFAULTS SET secret_helper`. It is not dropped: what your own environment holds reaches the session. A settings file's `env` (the playbook's `settings.json`, the working folder's `.claude/settings.json` and `settings.local.json`, `--settings`) that sets a reserved key refuses the launch. A launch never applies a layer's value for a reserved key, nor its block for one of the names a block list refuses (above). `CPB_PLAYBOOKS_DIR` is reserved too (since v4.7.0), refused with `CPB_PLAYBOOKS_DIR is yours to set and cannot be declared in a playbook, a recipe or an env set: set it in your own shell`; like `CPB_SECRET_HELPER` it is not dropped, so what your own environment holds reaches the session. A `.playbook` or env set that already holds a reserved `CPB_` key other than `CPB_CONFIG_DIR` (an earlier release let a layer declare them) still reads, so it can be shown, changed and dropped: in a block list, one of the names a block list refuses has no effect, is not shown, and is gone on the next write, and any other is a block like the rest; as a value or a reference it refuses a launch that would use it, naming the file and the statement that removes it (`ALTER PLAYBOOK <name> UNSET VAR <key>`, `ALTER ENV <name> UNSET <key>`), which takes these names. A file holding `CLAUDE_CONFIG_DIR` or `CPB_CONFIG_DIR` is refused when read, as before.
+
+An MCP server's own variables (`ADD MCP SERVER … VAR`) are not under this rule, `CLAUDE_CONFIG_DIR`, `CPB_CONFIG_DIR` and `CPB_PLAYBOOKS_DIR` included: under their own names they are in that server's entry in Claude Code's config, not in a layer, and reach that server's process only, never the launch or the session's other programs. (A `FROM` reference is kept in the playbook's layer under its derived `CPB_MCP_*` name.)
 
 The override is **consumed**: the same step that binds `CLAUDE_CONFIG_DIR` removes `CPB_CONFIG_DIR`, on every path and whether or not this launch used it. It happens **after** the authentication branch and after every override layer, so a layer that names the key cannot reintroduce it; the reservation above and this binding are the same two-layer arrangement `CLAUDE_CONFIG_DIR` already has, where the binding is what makes the refusal unnecessary to trust. Every other subprocess the tool starts with an explicitly chosen `CLAUDE_CONFIG_DIR` — the declared `[update] migrate` step, the `claude auth status` probe — drops the variable too: that choice is authoritative, and a migration script that called `cpb run` would otherwise be redirected. Left in place it would reach `claude` and every process below, so an agent inside the session running `cpb run <other>` would have that launch redirected into this one's directory -- the wrong playbook writing into the wrong state. Stripping is an omission while building the child's environment array, not a mutation with a matching restore: a process environment is copied at spawn, is private to that process, and dies with it, so no signal, kill or crash can leave it half-done, and the tool cannot alter its parent's environment at all. One consequence worth stating: an override `export`ed interactively persists in that shell for later commands, since nothing can un-export a parent's variable, so every launch from that shell honours it -- the user's explicit request, not a leak.
 
@@ -3897,7 +3937,7 @@ CLAUDE_CONFIG_DIR=~/.claude-playbooks/<name> claude [claude-flags...]
 
 (For a linked playbook, `CLAUDE_CONFIG_DIR` is the directory its link names; see `CREATE PLAYBOOK <name> LINK <dir>`.)
 
-Flag parsing is disabled so arbitrary `claude` flags pass through, with one check: a `--settings` among them (`--settings <file>`, `--settings=<file>`, or inline JSON) that sets an account's variable in its `env` or names an `apiKeyHelper` refuses the launch, as the settings files do (see *Derived at launch*). The global `--playbooks-dir` flag is extracted from the argument list before forwarding; launch flags are extracted from the leading positions described above.
+Flag parsing is disabled so arbitrary `claude` flags pass through, with one check: a `--settings` among them (`--settings <file>`, `--settings=<file>`, or inline JSON) that sets an account's variable in its `env` or names an `apiKeyHelper` refuses the launch, as the settings files do (see *Derived at launch*). The global flags `--playbooks-dir` and `--launcher-dir` are extracted from the argument list before forwarding, wherever they stand before a literal `--`, here and for `start`; launch flags are extracted from the leading positions described above.
 
 **Resume guard.** There is no resume command: `--resume` and `--continue` are `claude`'s flags and pass through. Before `claude` starts, a local launch refuses to resume a session that is live, or one that ran in another folder; the rules and messages are in *SHOW SESSIONS*.
 
@@ -3986,7 +4026,7 @@ CLAUDE_CONFIG_DIR=/tmp/scratch claude [claude-flags...]
 | `--delete` | Delete the directory when the session ends |
 | `--env-set`, `--env`, `--block`, `--env-file` | One-off environment layers; see `run` |
 
-All wrapper flags, `--delete` included, are recognised only as a **leading run** before the path and again immediately after it; the first other argument, or a literal `--`, ends the run and everything from there on is `claude`'s verbatim. A `--delete` that appears later -- after another `claude` argument, as the value of a `claude` flag such as `-p --delete`, or after `--` -- is forwarded, never treated as permission to remove the directory. `--` is never accepted as the path itself (`path required`).
+All wrapper flags, `--delete` included, are recognised only as a **leading run** before the path and again immediately after it; the first other argument, or a literal `--`, ends the run and everything from there on is `claude`'s verbatim. A `--delete` that appears later -- after another `claude` argument, as the value of a `claude` flag such as `-p --delete`, or after `--` -- is forwarded, never treated as permission to remove the directory. `--` is never accepted as the path itself (`path required`), nor is a path that begins with `-`: it is a mistyped or misplaced flag, and a directory of that name is written `./-name`.
 
 `--delete` runs after `claude` exits regardless of exit code. If deletion fails, a warning is printed to stderr but the tool preserves `claude`'s exit code.
 
@@ -3994,6 +4034,7 @@ All wrapper flags, `--delete` included, are recognised only as a **leading run**
 - Path exists and is a file → `"/tmp/foo" is not a directory`
 - Cannot create directory → `could not create "/tmp/foo": <reason>`
 - No path given → `path required`
+- Path begins with `-` → `start takes no path that begins with "-" ("--flag"). For a directory of that name, write ./-name` (nothing after an `=` is shown)
 - `claude` not on PATH → same as `run`
 
 ### Launchers
@@ -4005,7 +4046,7 @@ Per-playbook commands are **launchers**: symlinks to the `cpb` binary placed in 
 - **Default root only.** Launcher mutations happen only when operating on the default playbooks root (`~/.claude-playbooks`). A symlink carries no root identity, so managing links on behalf of a custom `--playbooks-dir` root would corrupt the default registry's commands; under a custom root the tool prints a note and the `cpb --playbooks-dir <root> run <name>` form instead.
 - **Reserved name.** `cpb` always means the CLI itself; it never dispatches and may never name a launcher.
 - **Names a new launcher may not take.** Creating a launcher (`CREATE PLAYBOOK`, with `FROM`, `LINK` or neither, `RENAME TO`, `SET launcher`, `RESET launcher`, a playbook's default launcher, `play --keep`) is refused, before anything is registered, when the name is `claude` in any case (the command cpb launches), a keyword in any case, starts with `-`, holds a control character, or is a name that already exists as a command: an executable of that name in an absolute PATH directory, or any file in the launcher directory, that is not a cpb launcher (`launcher name "git" is taken: /usr/bin/git is not a cpb launcher, and a launcher of that name would hide it or be hidden by it`). On a case-insensitive filesystem the lookup folds case. The refusal suggests `SET launcher = '<another name>'` or `SET launcher = ''`. A launcher cpb already wrote under such a name keeps working and can be removed, and a `RENAME TO` that keeps its name keeps it; only a name new to the playbook is refused. The PATH and launcher-directory checks run where cpb writes launchers (the default playbooks root).
-- **Collisions and locking.** The registry is the ownership authority: a command name that already addresses another playbook (by directory name or manifest launcher) is a hard error before any mutation. Preflight-through-registration is serialized across concurrent processes by a flock in the user cache dir (`<cache>/cpb/registry.lock`).
+- **Collisions and locking.** The registry is the ownership authority: a command name that already addresses another playbook (by directory name or manifest launcher) is a hard error before any mutation. Preflight-through-registration is serialized across concurrent processes by a flock in the user cache dir (`<cache>/cpb/registry.lock`). A cpb that finds it held prints one line on stderr (`Waiting for another cpb to finish.`) and waits, with no timeout.
 - **A rename carries the launcher.** `RENAME TO` without `SET launcher` keeps the launcher the playbook has. The default launcher (its name) follows the new name, which is checked as a new launcher and refuses the rename when it cannot be one. A custom launcher stays (checked only for still being cpb's), and the new name gets a launcher beside it, unless the new name cannot be a launcher: then the rename goes ahead with a note, and the custom launcher is the command. A playbook without a launcher gets none. `SET launcher` in the same statement replaces it.
 - **Retirement rule.** `DROP PLAYBOOK` and `RENAME TO` remove a launcher named for the playbook going away (its name, its manifest launcher, or a name a rename leaves behind), receipt line included, printing `Removed launcher "x"`, unless another playbook still claims the name: by spelling in the registry, or by directory-entry identity on a case-insensitive filesystem (`cpb CREATE PLAYBOOK one SET launcher = 'Foo'` and `cpb CREATE PLAYBOOK two SET launcher = 'foo'` share one entry). A claimed launcher is kept outright (`Kept launcher "x" (still addresses playbook "y")`); when the registry cannot be scanned the launcher is kept with a warning, since ownership could not be verified. The rule rests on the launcher gate: the tool only ever writes launchers for the default registry root, so a name nobody in that registry claims serves nothing the tool made. A hand-made link named for the playbook goes with it; it would only fail loudly as stale afterwards.
 - **Stale launchers fail loudly.** Invoking a launcher whose name no longer resolves errors with `unknown playbook "<name>" — this launcher no longer matches any playbook` and exit code 1, never a silent fall-through to the CLI overview.
@@ -4077,9 +4118,10 @@ Refused, each with its line and reason:
   credentials, the models): where requests go is your account's, picked
   with `--account`;
 - **a credential-looking literal, even `AS PLAINTEXT`:** a shared recipe
-  carries no secret, only a reference. This is the grammar's own rule, so a
-  value that cannot be a secret passes: empty, an integer, `true` or
-  `false` (`MAX_THINKING_TOKENS=8000`);
+  carries no secret, only a reference. This is the grammar's own rule, by the
+  key's name or the value's shape (see [Redaction](#redaction)), so under
+  such a name a value that cannot be a secret passes: empty, an
+  integer of at most 18 digits, `true` or `false` (`MAX_THINKING_TOKENS=8000`);
 - **an MCP server URL carrying credentials** (`https://user:token@…`);
 - **a local directory source** for a marketplace or a skill, and a skill from
   `http://` or `file://`;
@@ -4773,10 +4815,9 @@ and never the value: `the request looks like it holds a credential
 (ANTHROPIC_AUTH_TOKEN=...): nothing was sent. Leave the value out and name it
 instead, e.g. <token>`. It looks for `KEY=value` or `KEY: value` whose key the
 redaction rules call a credential and whose value is not a reference, a
-placeholder or a plain setting; a URL with a password; words shaped like
-known keys and tokens (Anthropic and other `sk-` keys, GitHub, GitLab and
-Slack tokens, AWS access keys, Google API keys, JSON web tokens); and long
-key-shaped runs, except a hash that follows `sha256`, `commit` and the like.
+placeholder or a plain setting; a URL with a password; words with a known
+credential's shape ([Redaction](#redaction)); and, since a request is prose
+and not a setting, long key-shaped runs, except a hash that follows `sha256`, `commit` and the like.
 
 **The ask store** (since v4.5.0). `<root>/.ask/` holds what cpb ask carries
 from one ask to the next; nothing else in cpb reads it.
@@ -4918,7 +4959,10 @@ the name-less statements they give `<name>`. Statements for other
 playbooks, and those that name their playbook, are not run:
 - first the line diff from the record (`Changes since the last APPLY (sha256
   <old> to <new>):`), or a line saying the files give it the statements they
-  gave it at the last `APPLY`;
+  gave it at the last `APPLY`. A record that holds a literal the grammar
+  now refuses (written before cpb knew the value's shape) stops the update
+  with nothing changed, naming the key: give the value a reference or `AS
+  PLAINTEXT` in the file and `APPLY` it, which writes the record anew;
 - then one `ALTER PLAYBOOK <name>`, listed as `undo`, removes what the record
   says the files wrote and they no longer write the same way: the clauses
   the update of a played playbook undoes, above. So a clause a base file
@@ -4975,6 +5019,7 @@ cpb self-update            # the newest release of this major version
 cpb self-update --check    # report the newest of this major and the newest overall; install nothing
 cpb self-update --major    # allow a new major version (read its release notes first)
 cpb self-update --force    # reinstall even if already on the newest
+cpb self-update --allow-unverified  # install it even when no checksum vouches for it
 ```
 
 **Which release.** With `CPB_UPDATE_VERSION=<tag>` set, that release, and nothing is looked up (it must be a release tag; `--major` for another major; never a downgrade). Otherwise it asks as little as it can:
@@ -4988,7 +5033,7 @@ cpb self-update --force    # reinstall even if already on the newest
 - **A build that is not a release** (version `dev`) has no major version. It refuses without `--major`, saying so; `--check` says so and installs nothing.
 - **Fails closed:** if the list is needed and cannot be fetched or read (a rate limit, the network, malformed JSON, a `next` link outside the API base, more than 10 pages), it says why, exits non-zero and installs nothing. The message names each cause (the API's 403 or 429 as a rate limit, `unauthenticated requests share your IP`), the releases page, and the line that needs no lookup, `CPB_UPDATE_VERSION=<tag> cpb self-update`; when Latest is a new major it also names `cpb self-update --major` for it.
 
-It then downloads the asset for the running OS/architecture (`cpb-<goos>-<goarch>`), checks it against the release's `SHA256SUMS`, verifies it by running `--version` against the downloaded file, and atomically replaces the current executable (it stages a temp file in the executable's own directory and `rename`s it into place, so the swap is atomic and never a partial write). Symlinks are resolved first, so a `cpb` reached through a link (a package manager's, say) updates the real binary and leaves the link intact.
+It then downloads the asset for the running OS/architecture (`cpb-<goos>-<goarch>`), checks it against the release's `SHA256SUMS` (nothing is installed when that list cannot be had or does not list it, unless `--allow-unverified` is given: *Checksum policy*), makes it executable only then, verifies it by running `--version` against the downloaded file, and atomically replaces the current executable (it stages a temp file in the executable's own directory and `rename`s it into place, so the swap is atomic and never a partial write). Symlinks are resolved first, so a `cpb` reached through a link (a package manager's, say) updates the real binary and leaves the link intact.
 
 ```
 Current version: v4.1.0
@@ -5000,7 +5045,13 @@ Checksum verified (sha256).
 Updated to v4.3.1 at /Users/you/.local/bin/cpb.
 ```
 
-If already on the newest release, it prints `Already up to date.` and exits (pass `--force` to reinstall it). If the install directory is not writable (e.g. a root-owned `/usr/local/bin`), it reports that elevated privileges are needed. `GITHUB_TOKEN`, when set, is used for the GitHub API requests to avoid rate limits; it is sent only to the API base.
+If already on the newest release, it prints `Already up to date.` and exits (pass `--force` to reinstall it). If the install directory is not writable (e.g. a root-owned `/usr/local/bin`), it reports that elevated privileges are needed. `GITHUB_TOKEN`, when set, is used for the GitHub API requests to avoid rate limits; it is sent only to `https://api.github.com`, never to another API base, and a request that carries it follows no redirect (an answer that is one counts as a list that cannot be fetched).
+
+When a `CPB_UPDATE_*` variable points it at another repository, API, latest-release page or asset host, one line says so before anything is looked up, `--check` included: the repository, each host asked (the host alone, never the rest of an address), and the variables that set them.
+
+```
+Release source:  example/fork from github.com, api.github.com (set by CPB_UPDATE_REPO)
+```
 
 **A Nix-managed binary is never replaced.** When the resolved executable lies in
 `/nix/store/` (installed through devbox, `nix profile` or the flake), the store
@@ -5179,7 +5230,7 @@ preserve = ["settings.json"]
 - `source.subdir`, `update.migrate` or any `update.preserve` entry escapes its root → `invalid .playbook at <path>: <field> must be a relative path below the playbook root`. One helper validates them all, so the field name is the only difference between them.
 - `source.subdir` names a path that does not exist, or is not a directory → `<field> "<value>" not found below <root>: <stat error>` / `<field> "<value>" is not a directory below <root>`. Raised when the path is resolved, so it carries the root it was resolved against rather than the manifest path.
 - An `env` key is not a valid variable name → `invalid .playbook at <path>: env.set: invalid environment variable name "<key>"`
-- An `env` key is `CLAUDE_CONFIG_DIR` or `CPB_CONFIG_DIR` (the reserved keys) → `invalid .playbook at <path>: env.set: <key> is managed by cpb and cannot be overridden`
+- An `env` key is `CLAUDE_CONFIG_DIR` or `CPB_CONFIG_DIR` (any other reserved key is read, and refuses the launch) → `invalid .playbook at <path>: env.set: <key> is managed by cpb and cannot be overridden`
 - A key appears in both `env.set` and `env.block` → `invalid .playbook at <path>: env: <key> is both set and blocked`
 - An `env.set` value is not valid UTF-8 → `invalid .playbook at <path>: env.set: value of <key> is not valid UTF-8 and cannot be stored in a manifest`.
 - A `sandbox.mounts` entry is relative, carries another option than `:ro`, or contains a colon or line break → `invalid .playbook at <path>: sandbox.mounts entry "<entry>" must be an absolute or ~-prefixed path, optionally suffixed :ro`
@@ -5258,10 +5309,12 @@ These have no flag equivalent:
 | `CPB_LAUNCHER_RECEIPT` | Absolute path of the launcher receipt file, overriding the `XDG_STATE_HOME` computation. A test seam. |
 | `GITHUB_TOKEN` | Sent as the bearer credential on the release-API requests `self-update` makes, and on `install.sh`'s API lookup, raising the anonymous rate limit. Only to GitHub's own API: never to an overridden API base, and never on the redirect lookup at github.com. |
 | `CPB_UPDATE_VERSION` | The release `self-update` installs, with no lookup at all (a `vMAJOR.MINOR.PATCH` tag; `--major` for another major; never a downgrade). For a network whose GitHub API requests are rate-limited. |
-| `CPB_UPDATE_REPO`, `CPB_UPDATE_API_BASE`, `CPB_UPDATE_LATEST_URL`, `CPB_UPDATE_DOWNLOAD_BASE` | Redirect self-update at another repository, API, latest-release page, or asset host. Test seams. |
+| `CPB_UPDATE_REPO`, `CPB_UPDATE_API_BASE`, `CPB_UPDATE_LATEST_URL`, `CPB_UPDATE_DOWNLOAD_BASE` | Redirect self-update at another repository, API, latest-release page, or asset host. `self-update` then names the repository and the hosts in one line. Test seams. |
 | `CPB_SECRET_FILE_STORE` | `1` in cpb's own environment lets the Linux file store keep `cpb:<name>` values where `secret-tool` is installed but fails outright (a bus cpb does not know); never where it is slow or holds the name locked. Set it in the environment of the one machine that needs it, never in a playbook: a **reserved key**, refused in a manifest, an env set, `--env` and `--env-file`, and dropped from every helper's and launched program's environment (*Secrets*, the file store). `CPB_SECRET_STORE_*` are reserved the same way: cpb's hand-over to its default helper. |
 
 A variable marked *test seam* exists so the suites can run without network or a real release.
+
+Every `CPB_` variable is read from your own environment only: the prefix is reserved, so a playbook, a recipe, an env set, `--env`, `--env-file` and a settings file's `env` cannot declare one. A layer may still block one (`BLOCK VAR`), except those cpb places in a launch itself (*Caller-supplied config directory* lists them).
 
 ## Distribution
 
@@ -5313,6 +5366,13 @@ refused, native Windows explicitly so in the shim, which names WSL) and `arch`
 from `uname -m` mapped `x86_64`→`amd64`, `aarch64`/`arm64`→`arm64`. The asset is
 fetched from `<download base>/<tag>/<asset>`.
 
+Every asset is built with `CGO_ENABLED=0`, so a Linux one is a static binary and
+needs no glibc (Alpine). The release workflow checks that both Linux assets are
+static and runs the amd64 one before anything is published. Such a binary reads
+`/etc/hosts` and DNS for a host's address, and `/etc/group` for the group name
+shown in a file-store message (a group kept elsewhere is shown by its number);
+other NSS modules, such as LDAP or mDNS, are not asked.
+
 `install.sh` rides out a transient failure on each release download (the
 asset, `SHA256SUMS`, `LICENSE`, `NOTICE`): an HTTP 408, 429 or 5xx, a timeout,
 or a connection refused, reset or cut short (curl exit 7, 18, 28, 35, 52, 55,
@@ -5325,10 +5385,14 @@ latest-release lookup is asked once and never retried, so a rate limit (403,
 
 ### Checksum policy
 
-Shared verbatim by `install.sh` and the npx shim, and kept by `cpb self-update`. After downloading the asset to
+Shared by `install.sh`, `cpb self-update` and the npx shim, which differ only in the last two points. After downloading the asset to
 a temporary file, the release's `SHA256SUMS` is fetched from the same base URL
 and the asset's line located by name (`hash  name` and `hash *name` both parsed,
-comparison lowercased since sums files may carry uppercase hex).
+comparison lowercased since sums files may carry uppercase hex). All three read
+the list the same way: a line's first two fields, parted by spaces or tabs, are
+the hash and the name, a further field is ignored, carriage returns are dropped
+(a list with CRLF line ends says the same), and the name must be the asset's
+whole name (`<asset>.sig` is another file).
 
 - **A hash that is present, well-formed, and different aborts the install**, printing
   the expected and actual digests. The temporary file is removed by the trap.
@@ -5338,17 +5402,24 @@ comparison lowercased since sums files may carry uppercase hex).
   mode) verifies as one entry.
 - **An entry for the asset that is not a hash aborts**: it names the asset and
   cannot vouch for it, so the binary is refused, never installed unverified.
-- **The unverifiable cases warn and continue**: no `SHA256SUMS` published for
-  the tag, the asset not listed in it, no `sha256sum` or `shasum` on the
-  machine, and — for `install.sh` — a `CPB_INSTALL_URL` override in use.
+- **A download nothing vouches for is refused**: no `SHA256SUMS` published for
+  the tag, one that cannot be fetched or read (for `self-update` also one over
+  64 KiB), the asset not listed in it, or, for the two scripts, no `sha256sum`
+  or `shasum` on the machine. The message says which, that nothing was
+  installed, and how to install it anyway: `cpb self-update --allow-unverified`,
+  or `CPB_INSTALL_ALLOW_UNVERIFIED=1` for `install.sh` and the shim (exactly `1`). Asked for that way, it is installed with a
+  warning. Neither overrides the three refusals above, and `self-update --force`
+  is not that request: it only reinstalls the version already running.
+- **One case warns and continues**: `install.sh` with a `CPB_INSTALL_URL`, which
+  names an asset of no release, so there is no list to ask.
 
-The asymmetry is deliberate and is the policy's whole content: the sums travel
+The two refusals differ on purpose: the sums travel
 over the same channel as the binary, so they establish that what arrived is what
 was published, not that the publisher is honest. They guard against corruption
 and truncation, not a compromised host. A sums file that does not mention the
-asset says nothing about it and is unverifiable; an entry that does mention it
-but is not a single well-formed hash is evidence against the binary, and
-refuses it. A truncated download of the sums file never reaches this check: it
+asset says nothing about it, which the person installing may accept; an entry
+that does mention it but is not a single well-formed hash is evidence against
+the binary, and no switch accepts it. A truncated download of the sums file never reaches this check: it
 fails as a download, and is retried from an empty file.
 
 The download is written to a `mktemp` file inside the destination directory (the
@@ -5467,6 +5538,7 @@ Read by the two shell scripts only; the Go binary reads none of them.
 | `CPB_INSTALL_DIR` | `install.sh` | Install directory, overriding the writability probe |
 | `CPB_INSTALL_DEFAULT_DIR` | `install.sh` | The directory that probe tests. Default `/usr/local/bin` |
 | `CPB_INSTALL_URL` | `install.sh` | Exact asset URL; suppresses checksum verification with a warning |
+| `CPB_INSTALL_ALLOW_UNVERIFIED=1` | both | Install a download that no checksum vouches for, with a warning, instead of refusing it (*Checksum policy*) |
 | `CPB_INSTALL_LATEST_URL` | `install.sh` | The page whose redirect names the latest release. Default `https://github.com/<repo>/releases/latest` |
 | `CPB_INSTALL_API_BASE` | both | Where the latest release is looked up through the API (for `install.sh`, when the redirect names none). Default `https://api.github.com` |
 | `CPB_INSTALL_REPO`, `CPB_INSTALL_ASSET_PREFIX`, `CPB_INSTALL_DOWNLOAD_BASE` | both | Redirect at another repository, asset name (default `cpb`), or asset host |

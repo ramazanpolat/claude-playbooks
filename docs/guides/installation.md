@@ -14,7 +14,14 @@ latest GitHub Release, verifies it against the release's `SHA256SUMS`, and
 installs it to `/usr/local/bin` (or `~/.local/bin` if that's not writable). The
 release's `LICENSE` and `NOTICE` (Apache-2.0) go beside it, to
 `<prefix>/share/doc/cpb` (`~/.local/share/doc/cpb` for `~/.local/bin`). Linux
-and macOS, amd64/arm64 (no native Windows — WSL works).
+and macOS, amd64/arm64 (no native Windows — WSL works). The Linux binaries are
+static, so a system without glibc, such as Alpine, runs them too.
+
+A download it cannot verify is not installed: the release publishes no
+`SHA256SUMS`, the list cannot be fetched or does not name the binary, or the
+machine has neither `sha256sum` nor `shasum`. The message says which. To install
+it anyway, set `CPB_INSTALL_ALLOW_UNVERIFIED=1` for the `sh` that runs the
+script. A checksum that does not match is always refused.
 
 Verify:
 
@@ -225,7 +232,8 @@ with `npm config delete allow-git`. Remote-tarball URLs are blocked the same way
 so there is no URL form that works without this opt-in.
 
 The first run bootstraps a normal install: it downloads the release binary,
-verifies it against the release's `SHA256SUMS` (same policy as `install.sh`),
+verifies it against the release's `SHA256SUMS` (a mismatch is refused, and so is
+a download the list does not vouch for),
 installs `cpb` to `~/.local/bin` only (never `/usr/local/bin`, no sudo), and says
 what it did. After that the tool is a plain install — `cpb` and every playbook
 launcher work directly, and later npx
@@ -240,6 +248,7 @@ Knobs, for the cases where you do not want that:
 | `CPB_NPX_VERSION=v4.0.0` | Fetch a specific release. With `CPB_NPX_BOOTSTRAP=0` it tests a pinned version beside an installed one |
 | `CPB_NPX_CACHE=<dir>` | Override the ephemeral-mode cache dir |
 | `CPB_NPX_INSTALL_DIR=<dir>` | Override the bootstrap install dir |
+| `CPB_INSTALL_ALLOW_UNVERIFIED=1` | Use a download that no checksum vouches for, with a warning, instead of refusing it |
 
 By default the shim fetches the release matching the package's own version,
 or the latest GitHub release when the package has none (`0.0.0`).
@@ -287,12 +296,17 @@ cpb self-update            # the newest release of this major version
 cpb self-update --check    # the newest of this major and the newest overall; installs nothing
 cpb self-update --major    # allow a new major version (read its release notes first)
 cpb self-update --force    # reinstall even if already on the newest
+cpb self-update --allow-unverified  # install it even when no checksum vouches for it
 ```
 
 - **A new major version is never installed on its own.** When one is out,
   `self-update` says so in one line and stays on your major version:
   ``v5.0.0 is available, a new major version: run `cpb self-update --major` (read its release notes first)``.
 - **Pre-releases are never installed**, and neither is an older version.
+- **A download it cannot verify is not installed**: when the release's
+  `SHA256SUMS` cannot be fetched or does not list the binary, your cpb stays as
+  it is. `--allow-unverified` installs it anyway; a checksum that does not match
+  is refused even then.
 - **Behind a shared address** (an office, a company VPN), it first reads the
   newest release from github.com's redirect, which GitHub's API limit does not
   touch; when that release is in your major version, the API is not asked at
@@ -302,10 +316,15 @@ cpb self-update --force    # reinstall even if already on the newest
   network), it says why and installs nothing. Name the release, which needs no
   lookup: `CPB_UPDATE_VERSION=v4.11.0 cpb self-update` (the tags are on the
   [releases page](https://github.com/ramazanpolat/claude-playbooks/releases));
-  or set `GITHUB_TOKEN` to raise GitHub's rate limit.
+  or set `GITHUB_TOKEN` to raise GitHub's rate limit. It goes only to
+  `api.github.com`.
+- **Another source is named.** With a `CPB_UPDATE_*` variable that points it at
+  another repository or host, the output says which, on a `Release source:`
+  line. Only your own environment can set one: a playbook, a recipe and an env
+  set cannot declare a variable that starts with `CPB_`.
 
-It downloads the release asset for your OS/architecture, verifies it, and
-atomically replaces the running binary (resolving the `cpb` symlink so the real
+It downloads the release asset for your OS/architecture, verifies it against the
+release's `SHA256SUMS`, and atomically replaces the running binary (resolving the `cpb` symlink so the real
 binary is updated). If the install directory needs elevated privileges to write,
 it says so. A binary installed through devbox or Nix is never replaced:
 `self-update` refuses and tells you to change the tag in devbox instead (see

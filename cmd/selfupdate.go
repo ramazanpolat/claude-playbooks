@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,13 +26,17 @@ import (
 // mirrors install.sh's REPO default.
 const defaultUpdateRepo = "ramazanpolat/claude-playbooks"
 
+// githubAPI is GitHub's own API, the default apiBase and the only one the
+// GitHub token is sent to.
+const githubAPI = "https://api.github.com"
+
 // selfUpdateConfig captures everything selfUpdate needs. Splitting it out from
 // the runtime/env plumbing keeps the core logic hermetically testable against
 // an httptest server -- no network, no touching the real executable.
 type selfUpdateConfig struct {
 	currentVersion string
 	repo           string
-	apiBase        string // GitHub API base (default https://api.github.com)
+	apiBase        string // GitHub API base (default githubAPI)
 	latestURL      string // the page whose redirect names the latest release ("" asks only the API)
 	pinned         string // CPB_UPDATE_VERSION: the release to install, with no lookup
 	downloadBase   string // release-asset base (default https://github.com/<repo>/releases/download)
@@ -42,6 +48,7 @@ type selfUpdateConfig struct {
 	force          bool
 	checkOnly      bool
 	major          bool // --major: the newest release may be of a higher major version
+	unverified     bool // --allow-unverified: install a download no checksum vouches for
 	verifyExec     bool // exec the downloaded binary with --version before swapping it in
 	nixManaged     bool // execPath lives in the Nix store (devbox, nix profile): never replace it
 }
@@ -60,6 +67,7 @@ var (
 	selfUpdateCheck bool
 	selfUpdateForce bool
 	selfUpdateMajor bool
+	selfUpdateUnver bool
 )
 
 var selfUpdateCmd = &cobra.Command{
@@ -71,13 +79,17 @@ A new major version is never installed on its own: self-update says it is
 available and stays put. --major installs it; read its release notes first.
 Pre-releases are never installed.
 
+The download is checked against the release's SHA256SUMS. When that list
+cannot be had, or does not list it, nothing is installed; --allow-unverified
+installs it anyway. A checksum that does not match is always refused.
+
 The newest release is read from github.com's latest-release redirect, which
 GitHub's API rate limit does not touch; the API is asked only when that is not
 enough. CPB_UPDATE_VERSION=<tag> names the release and looks nothing up, for a
 network where both fail.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runSelfUpdate(selfUpdateForce, selfUpdateCheck, selfUpdateMajor)
+		return runSelfUpdate(selfUpdateForce, selfUpdateCheck, selfUpdateMajor, selfUpdateUnver)
 	},
 }
 
@@ -85,10 +97,11 @@ func init() {
 	selfUpdateCmd.Flags().BoolVar(&selfUpdateCheck, "check", false, "report the newest release of this major version and the newest overall, without installing")
 	selfUpdateCmd.Flags().BoolVarP(&selfUpdateForce, "force", "f", false, "reinstall even if already on the newest release")
 	selfUpdateCmd.Flags().BoolVar(&selfUpdateMajor, "major", false, "allow an update to a new major version (read its release notes first)")
+	selfUpdateCmd.Flags().BoolVar(&selfUpdateUnver, "allow-unverified", false, "install the release even when its SHA256SUMS cannot be had or does not list it (a mismatch is still refused)")
 }
 
 // runSelfUpdate is `cpb self-update`.
-func runSelfUpdate(force, checkOnly, major bool) error {
+func runSelfUpdate(force, checkOnly, major, unverified bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("cannot locate the running executable: %w", err)
@@ -102,8 +115,8 @@ func runSelfUpdate(force, checkOnly, major bool) error {
 	cfg := selfUpdateConfig{
 		currentVersion: Version,
 		repo:           envOr("CPB_UPDATE_REPO", defaultUpdateRepo),
-		apiBase:        envOr("CPB_UPDATE_API_BASE", "https://api.github.com"),
-		latestURL:      envOr("CPB_UPDATE_LATEST_URL", "https://github.com/"+envOr("CPB_UPDATE_REPO", defaultUpdateRepo)+"/releases/latest"),
+		apiBase:        envOr("CPB_UPDATE_API_BASE", githubAPI),
+		latestURL:      envOr("CPB_UPDATE_LATEST_URL", latestPage(envOr("CPB_UPDATE_REPO", defaultUpdateRepo))),
 		pinned:         os.Getenv("CPB_UPDATE_VERSION"),
 		downloadBase:   os.Getenv("CPB_UPDATE_DOWNLOAD_BASE"),
 		goos:           runtime.GOOS,
@@ -114,6 +127,7 @@ func runSelfUpdate(force, checkOnly, major bool) error {
 		force:          force,
 		checkOnly:      checkOnly,
 		major:          major,
+		unverified:     unverified,
 		verifyExec:     true,
 		// Judged on the RESOLVED path: under devbox, argv[0] is the profile's
 		// stable symlink (.devbox/nix/profile/default/bin/...), not the store.
@@ -135,6 +149,57 @@ func envOr(key, def string) string {
 	return def
 }
 
+// latestPage is github.com's latest-release page of repo.
+func latestPage(repo string) string { return "https://github.com/" + repo + "/releases/latest" }
+
+// overriddenSource is the line that names where the releases come from when
+// that is not cpb's own repository on GitHub, "" when it is: the variables
+// that say so, the repository, and every host asked, the download's last.
+// Only a host is shown of an address, never what else it holds.
+func overriddenSource(cfg selfUpdateConfig) string {
+	var vars, hosts []string
+	add := func(address string) {
+		h := "an address with no host"
+		if u, err := url.Parse(address); err == nil && u.Host != "" {
+			h = u.Host
+		}
+		if !slices.Contains(hosts, h) {
+			hosts = append(hosts, h)
+		}
+	}
+	if cfg.repo != defaultUpdateRepo {
+		vars = append(vars, "CPB_UPDATE_REPO")
+	}
+	if cfg.latestURL != "" && cfg.latestURL != latestPage(cfg.repo) {
+		vars = append(vars, "CPB_UPDATE_LATEST_URL")
+	}
+	if strings.TrimRight(cfg.apiBase, "/") != githubAPI {
+		vars = append(vars, "CPB_UPDATE_API_BASE")
+	}
+	if cfg.downloadBase != "" {
+		vars = append(vars, "CPB_UPDATE_DOWNLOAD_BASE")
+	}
+	if len(vars) == 0 {
+		return ""
+	}
+	if cfg.pinned == "" {
+		if cfg.latestURL != "" {
+			add(cfg.latestURL)
+		}
+		add(cfg.apiBase)
+	}
+	add(cfg.releaseDownloads())
+	return fmt.Sprintf("Release source:  %s from %s (set by %s)", cfg.repo, strings.Join(hosts, ", "), strings.Join(vars, ", "))
+}
+
+// releaseDownloads is the address every release's assets are under.
+func (cfg selfUpdateConfig) releaseDownloads() string {
+	if cfg.downloadBase != "" {
+		return cfg.downloadBase
+	}
+	return fmt.Sprintf("https://github.com/%s/releases/download", cfg.repo)
+}
+
 // selfUpdate resolves the latest release, and (unless up to date or check-only)
 // downloads the matching asset, verifies it, and atomically replaces execPath.
 func selfUpdate(w io.Writer, cfg selfUpdateConfig) error {
@@ -145,6 +210,10 @@ func selfUpdate(w io.Writer, cfg selfUpdateConfig) error {
 	// command's to replace. --check below still reports, as information.
 	if cfg.nixManaged && !cfg.checkOnly {
 		return fmt.Errorf("%s is managed by Nix and cannot be replaced in place.\n%s", cfg.execPath, nixUpdateHint)
+	}
+
+	if line := overriddenSource(cfg); line != "" {
+		fmt.Fprintln(w, line)
 	}
 
 	cur, curOK := parseVersion(runningVersion, cfg.currentVersion)
@@ -225,10 +294,7 @@ func selfUpdate(w io.Writer, cfg selfUpdateConfig) error {
 	}
 
 	asset := fmt.Sprintf("cpb-%s-%s", cfg.goos, cfg.goarch)
-	downloadBase := cfg.downloadBase
-	if downloadBase == "" {
-		downloadBase = fmt.Sprintf("https://github.com/%s/releases/download", cfg.repo)
-	}
+	downloadBase := cfg.releaseDownloads()
 	url := fmt.Sprintf("%s/%s/%s", strings.TrimRight(downloadBase, "/"), latest, asset)
 
 	fmt.Fprintf(w, "Downloading %s %s (%s/%s)...\n", asset, latest, cfg.goos, cfg.goarch)
@@ -253,12 +319,12 @@ func selfUpdate(w io.Writer, cfg selfUpdateConfig) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(tmpPath, 0755); err != nil {
-		return err
-	}
 
 	if err := verifyChecksum(w, cfg, downloadBase, latest, asset, tmpPath); err != nil {
 		return fmt.Errorf("downloaded binary failed checksum verification (aborting without replacing the current one): %w", err)
+	}
+	if err := os.Chmod(tmpPath, 0755); err != nil {
+		return err
 	}
 
 	if cfg.verifyExec {
@@ -467,7 +533,8 @@ func fetchReleaseTags(cfg selfUpdateConfig) ([]string, error) {
 		if page > releasePages {
 			return nil, fmt.Errorf("the release list is longer than %d pages", releasePages)
 		}
-		// Only the API base is ever asked, and given the token.
+		// Only the API base is ever asked, and only GitHub's own is given the
+		// token.
 		if !strings.HasPrefix(url, base+"/") {
 			return nil, fmt.Errorf("the release list points outside %s", base)
 		}
@@ -477,10 +544,14 @@ func fetchReleaseTags(cfg selfUpdateConfig) ([]string, error) {
 		}
 		req.Header.Set("User-Agent", "cpb-selfupdate")
 		req.Header.Set("Accept", "application/vnd.github+json")
-		if cfg.token != "" {
+		c := *cfg.httpClient
+		if cfg.token != "" && base == githubAPI {
 			req.Header.Set("Authorization", "Bearer "+cfg.token)
+			// No redirect is followed with it: net/http would keep the header
+			// for another scheme or port of the host, and for a subdomain.
+			c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		}
-		resp, err := cfg.httpClient.Do(req)
+		resp, err := c.Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -538,49 +609,58 @@ var hexDigest = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 // verifyChecksum fetches the release's SHA256SUMS and compares the staged
 // download's digest. Policy mirrors install.sh: a genuine mismatch,
 // conflicting hashes for the asset, or an entry for it that is not a hash,
-// aborts; the unverifiable cases (no sums published, the asset not listed)
-// warn and continue — the sums travel over the same channel
-// as the binary, so they guard against corruption and truncation, not a
-// compromised host.
+// aborts; the unverifiable cases (no sums published or readable, the asset
+// not listed) abort too, unless --allow-unverified installs it with a
+// warning. The sums travel over the same channel as the binary, so they
+// guard against corruption and truncation, not a compromised host.
 func verifyChecksum(w io.Writer, cfg selfUpdateConfig, downloadBase, latest, asset, path string) error {
+	unverified := func(why string) error {
+		if cfg.unverified {
+			fmt.Fprintf(w, "Warning: %s; installing it unverified (--allow-unverified)\n", why)
+			return nil
+		}
+		return fmt.Errorf("%s, so nothing vouches for the download. Try again later, or install it unverified with `cpb self-update --allow-unverified`", why)
+	}
 	url := fmt.Sprintf("%s/%s/SHA256SUMS", strings.TrimRight(downloadBase, "/"), latest)
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		fmt.Fprintf(w, "Warning: no SHA256SUMS for %s; skipping checksum verification\n", latest)
-		return nil
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s could not be fetched (%v)", latest, err))
 	}
 	req.Header.Set("User-Agent", "cpb-selfupdate")
 	resp, err := cfg.httpClient.Do(req)
 	if err != nil {
-		fmt.Fprintf(w, "Warning: no SHA256SUMS for %s; skipping checksum verification\n", latest)
-		return nil
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s could not be fetched (%v)", latest, err))
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return unverified(fmt.Sprintf("%s publishes no SHA256SUMS", latest))
+	}
 	if resp.StatusCode != http.StatusOK {
-		fmt.Fprintf(w, "Warning: no SHA256SUMS published for %s; skipping checksum verification\n", latest)
-		return nil
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s could not be fetched (HTTP %d)", latest, resp.StatusCode))
 	}
 	const sumsLimit = 64 * 1024
 	body, err := io.ReadAll(io.LimitReader(resp.Body, sumsLimit+1))
 	if err != nil {
-		fmt.Fprintf(w, "Warning: could not read SHA256SUMS for %s; skipping checksum verification\n", latest)
-		return nil
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s could not be read (%v)", latest, err))
 	}
 	if len(body) > sumsLimit {
-		// A truncated parse could miss the real entry and either skip
-		// verification or, worse, match a wrong prefix line — treat an
-		// oversized manifest as unverifiable, never as partially true.
-		fmt.Fprintf(w, "Warning: SHA256SUMS for %s exceeds %d bytes; skipping checksum verification\n", latest, sumsLimit)
-		return nil
+		// A truncated parse could miss the real entry or, worse, match a
+		// wrong prefix line — treat an oversized manifest as unverifiable,
+		// never as partially true.
+		return unverified(fmt.Sprintf("the SHA256SUMS of %s exceeds %d bytes", latest, sumsLimit))
 	}
 
 	want := ""
 	matches := 0
-	for _, line := range strings.Split(string(body), "\n") {
-		fields := strings.Fields(line)
+	// Read as install.sh and the npx shim read it (awk): carriage returns
+	// dropped, the hash and the name a line's first two fields, whatever
+	// follows them.
+	blank := func(r rune) bool { return r == ' ' || r == '\t' }
+	for _, line := range strings.Split(strings.ReplaceAll(string(body), "\r", ""), "\n") {
+		fields := strings.FieldsFunc(line, blank)
 		// sha256sum text mode writes "hash  name"; --binary mode writes
 		// "hash *name" — both are valid manifests.
-		if len(fields) != 2 || (fields[1] != asset && fields[1] != "*"+asset) {
+		if len(fields) < 2 || (fields[1] != asset && fields[1] != "*"+asset) {
 			continue
 		}
 		matches++
@@ -597,8 +677,7 @@ func verifyChecksum(w io.Writer, cfg selfUpdateConfig, downloadBase, latest, ass
 		}
 	}
 	if matches == 0 {
-		fmt.Fprintf(w, "Warning: %s not listed in SHA256SUMS; skipping checksum verification\n", asset)
-		return nil
+		return unverified(fmt.Sprintf("%s is not listed in the SHA256SUMS of %s", asset, latest))
 	}
 
 	f, err := os.Open(path)

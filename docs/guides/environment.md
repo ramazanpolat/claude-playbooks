@@ -150,14 +150,20 @@ line.
 
 ## Secrets
 
-**A credential-looking literal is refused.** `SET` of a key that looks like a
-credential is refused, naming the key and never the value. The rule is the one
-the output uses for masking (case-insensitive): `TOKEN`, `SECRET`, `PASSWORD`,
+**A credential-looking literal is refused.** `SET` of a key or a value that
+looks like a credential is refused, naming the key and never the value. The
+rules are the ones the output uses for masking. By name (case-insensitive):
+`TOKEN`, `SECRET`, `PASSWORD`,
 `PASSWD`, `PASSPHRASE` or `CREDENTIAL` anywhere in the name; `AUTH`, `PWD`,
 `PASS` or `PAT` as a whole `_`-separated word; or a word ending in `KEY`/`KEYS`
-unless a `PUBLIC`/`PUB` word says the material is public. A value that cannot
-be a secret passes: empty, an integer, or `true`/`false`, so
-`SET VAR MAX_THINKING_TOKENS=8000` works. Two ways through:
+unless a `PUBLIC`/`PUB` word says the material is public. Under such a name
+a value that cannot be a secret passes: empty, an integer of at most 18
+digits, or `true`/`false`, so `SET VAR MAX_THINKING_TOKENS=8000` works. By
+value, whatever the name: a known credential's shape, such as an `sk-…` key,
+a GitHub or Slack token or a JSON web token, so `SET VAR OPENAI=sk-…` is
+refused too. A name such as `sk-data-pipeline-v2`, a commit or an id passes;
+the shapes are listed in [SPEC.md, "Redaction"](../../SPEC.md#redaction). Two
+ways through:
 
 - **By reference**, when a secret helper is configured:
   ```bash
