@@ -1,5 +1,88 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Every variable that starts with `CPB_` is reserved.** A playbook, a
+  recipe, an env set, `--env`, `--env-file` and a settings file's `env` can no
+  longer declare one: these are cpb's own settings, taken from your own
+  environment. Before, only five names and the `CPB_SECRET_STORE_` family
+  were. `CPB_MCP_*`, which `ADD MCP SERVER` writes, is unaffected, and so are
+  the variables of an MCP server itself. Blocking one (`BLOCK VAR`, an env
+  set's `BLOCK`, `--block`) sets nothing and still works, with the same
+  exceptions as before.
+- **`cpb self-update`, `install.sh` and the npx shim no longer install a
+  download they could not verify.** When the release's `SHA256SUMS` is
+  missing, cannot be fetched or read, or does not list the binary (or, for the
+  two scripts, the machine has no sha256 tool), they stop and say why; before,
+  they printed a warning and went on. To install it anyway:
+  `cpb self-update --allow-unverified`, or `CPB_INSTALL_ALLOW_UNVERIFIED=1`
+  for `install.sh` and the shim. A checksum that does not match is refused
+  either way, and all three read the list alike: CRLF line ends or a third
+  field on a line change nothing.
+- **`cpb self-update` names an overridden source.** With a `CPB_UPDATE_*`
+  variable that points it at another repository or host, a `Release source:`
+  line gives the repository, the hosts and the variables.
+- **A credential is recognised by its value too.** A value with a known
+  credential's shape (an `sk-ant-api03-` key; `sk-` or `rk-` and a random
+  part; a GitHub, GitLab, Slack, Hugging Face or npm token; an AWS or Google
+  key; a JSON web token; a `Bearer` token or a `Basic` user and password) is
+  a credential whatever its variable is called. A name such as
+  `sk-data-pipeline-v2` is not. `SET VAR OPENAI=sk-…` now needs
+  `FROM '<ref>'` or `AS PLAINTEXT`; on an MCP server such a variable or header
+  takes a reference, and so does a header value of `Bearer ` or `Basic ` and
+  20 or more token characters. `SHOW`, `EXPLAIN` and `SELECT` redact it;
+  `SHOW CREATE` and the `APPLY` record withhold it. A long run of letters and
+  digits alone (a commit, an id) stays a setting. `cpb ask` and the TUI use
+  the same rule, so `cpb ask` also knows `rk-`, Hugging Face, npm and
+  `Bearer` values now.
+- An integer of more than 18 digits is no longer a plain setting: under a
+  credential's name it is hidden, and needs a reference or `AS PLAINTEXT`.
+- `cpb ask` asks before it stores such a value `AS PLAINTEXT` under a plain
+  name.
+- **`cpb play`** refuses a recipe that holds such a value, even
+  `AS PLAINTEXT`, as it does for a variable named as a credential.
+- **A cpb that waits for another one says so.** When another cpb holds the
+  registry lock, a write prints `Waiting for another cpb to finish.` on stderr
+  and waits, as before without a timeout. `--json` output is unchanged.
+
+**When you upgrade:**
+
+- A `.playbook` or env set that already declares a `CPB_` name still reads;
+  its launch is refused with the `UNSET` that repairs it.
+- A playbook or env set that already holds a value with a credential's shape
+  launches as before. `SHOW CREATE` of it now exits non-zero without
+  `--skip-secrets`. A playbook file that sets one without `AS PLAINTEXT` is
+  refused, and `cpb update` of a playbook applied from such a file stops with
+  nothing changed: give the value a reference or `AS PLAINTEXT` in the file
+  and `APPLY` it once.
+
+### Fixed
+
+- **`--launcher-dir` before `run` or `start` is taken as the global flag it
+  is**, in either form and wherever it stands before `--`, as
+  `--playbooks-dir` already was. It was read as the playbook's name or the
+  directory.
+- **`cpb start` refuses a path that begins with `-`** instead of creating a
+  directory of that name. For such a directory, write `./-name`.
+- **`.claude.json` and a restored manifest are replaced whole.** The account
+  metadata a launch syncs, and the manifest a failed launcher change puts
+  back, go to a temporary file renamed into place, so a running session never
+  reads a part of the file. The mode is kept, and a link stays a link.
+- `APPLY --dry-run` judges `failover`, `label_vars` and
+  `model_picker_defaults` by what earlier statements of the file would leave,
+  through a `RENAME TO` and a `DROP` and `CREATE` too, and a renamed playbook
+  keeps its `[sandbox]` table, so the plan's counts are the run's.
+- **The Linux amd64 release binary is static**, as the arm64 one already was,
+  so it starts on a system without glibc such as Alpine. It asks `/etc/hosts`
+  and DNS for addresses, and no other NSS module.
+- **`GITHUB_TOKEN` goes only to `https://api.github.com`** from
+  `cpb self-update`, never to an API base set with `CPB_UPDATE_API_BASE`, and
+  that request follows no redirect.
+- **`cpb self-update` makes a download executable only after its checksum is
+  checked.**
+
 ## [v4.11.0] -- 2026-12-24
 
 v4.11.0 is a new `cpb tui`. It opens on the live sessions, the ones that need a
