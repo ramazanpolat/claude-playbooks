@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,25 @@ func TestFinder(t *testing.T) {
 	if got := names(); !reflect.DeepEqual(got, []string{"chapter two"}) {
 		t.Fatalf("%q", got)
 	}
+	for q, want := range map[string][]string{
+		"wt:":              {"translate the guide", "fix the login test"},
+		"wt:login":         {"fix the login test"},
+		"wt:dev/trees":     {"fix the login test"},
+		"wt:guide-tr":      {"translate the guide"},
+		"cwd:~/dev/app":    {"release notes", "fix the login test"},
+		"cwd:app wt:login": {"fix the login test"},
+		"cwd:trees":        nil,
+		"fix/login-test":   {"fix the login test"},
+	} {
+		hs.keys("ctrl+u")
+		hs.typed(q)
+		got := names()
+		sort.Strings(got)
+		sort.Strings(want)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: %q", q, got)
+		}
+	}
 	hs.keys("ctrl+u")
 	hs.typed("rout")
 	if got := names(); got[0] != "router" {
@@ -199,6 +219,37 @@ func TestFinder(t *testing.T) {
 	hs.keys("enter", "esc")
 	if hs.m.find != nil {
 		t.Fatal("still open")
+	}
+}
+
+// The account is the last column to go, never cut below its name when there
+// is room, and the headings stand over their columns.
+func TestSessionColumns(t *testing.T) {
+	for w, want := range map[int]string{
+		40:  "",
+		50:  "Account",
+		60:  "Account Folder Playbook",
+		80:  "Account Folder Playbook Worktree",
+		146: "Account Folder Playbook Worktree",
+	} {
+		hs := newHarness(t, max(w, 80), 40)
+		title, cols := hs.m.sessionColumns(w)
+		var heads []string
+		sum := title
+		for _, c := range cols {
+			heads = append(heads, c.head)
+			sum += c.w
+			if c.head == "Account" && c.w != len("gateway")+1 {
+				t.Fatalf("%d: account is %d wide", w, c.w)
+			}
+		}
+		sort.Strings(heads)
+		if got := strings.Join(heads, " "); got != want || sum != w-11 || (len(cols) > 0 && title < titleLeast) {
+			t.Fatalf("%d: %q, title %d, sum %d", w, got, title, sum)
+		}
+		if h := hs.m.sessionHead(w); width(h) != w {
+			t.Fatalf("%d: heading is %d wide", w, width(h))
+		}
 	}
 }
 

@@ -1,11 +1,11 @@
-  › ▏a session, a playbook, an account, or what to do: "reviewer account"
+  › ▏a session, an account, what to do;  @account cwd:folder wt:worktree
 
   All   Sessions   Playbooks   Accounts   Env sets   Actions
 ────────────────────────────────────────────────────────────────────────────────
-▌ session   ■ release notes                    alpha         work           39m
-  session   ● translate the guide              router        gateway        20s
-  session   ● chapter two                      writer        home           54s
-  session   ○ outline                          writer        home           28m
+▌ session    ■ release notes              alpha    work                   limit
+  session    ● translate the guide        router   gateway guide-tr         now
+  session    ● chapter two                writer   home                     now
+  session    ○ outline                    writer   home                     28m
 
 
 

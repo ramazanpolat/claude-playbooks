@@ -4,17 +4,17 @@
   work            3 live  5h ━━──────  26% 1h 20m   7d ━━━━━━━━ 100% 3d 0h
   gateway         1 live  no usage reported
 ────────────────────────────────────────────────────────────────────────────────
+    Session                       Playbook Account Folder  Worktree      Active
   Stopped at a limit 1
-▌ ■ release notes                 alpha         work         app          limit
+▌ ■ release notes                 alpha    work    app                    limit
   Working 2
-  ● translate the guide           router        gateway      docs           now
-  ● chapter two                   writer        home         book           now
+  ● translate the guide           router   gateway docs    guide-tr         now
+  ● chapter two                   writer   home    book                     now
   Idle under an hour 1
-  ○ outline                       writer        home         book           28m
+  ○ outline                       writer   home    book                     28m
   Idle today 1
-  □ fix the login test            alpha         work         app             3h
+  □ fix the login test            alpha    work    app     fix/login-test    3h
   Quiet for a day or more 2  folded
-
 
 ────────────────────────────────────────────────────────────────────────────────
   release notes  limit resets in 3d 0h

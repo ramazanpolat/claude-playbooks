@@ -96,8 +96,11 @@ type sessionJSON struct {
 	// from AtLimit: the session itself may not have tried since. Last.
 	AccountAtLimit *sessionLimit `json:"account_at_limit"`
 	// Labels are the session's launch labels (its launch record) and
-	// session labels (cpb session label); null when it has neither. Last.
+	// session labels (cpb session label); null when it has neither.
 	Labels *blockLabelsJSON `json:"labels"`
+	// Worktree is the linked git worktree the session works in; null when
+	// cpb knows of none. Last.
+	Worktree *sessionWorktree `json:"worktree"`
 	// key is whose allowance the session draws on (its launch record's
 	// usage key), for SHOW USAGE; not printed.
 	key string
@@ -698,18 +701,21 @@ func (s liveSession) json() sessionJSON {
 		Launcher: optStr(s.dir.launcher), Resume: s.dir.resumeIn(s.f.SessionID, s.f.Cwd),
 		TTY: optStr(s.tty), Account: optStr(s.account), key: s.key,
 	}
+	folders := []string{s.f.Cwd}
 	if p := transcriptPath(s.dir.path, s.f.Cwd, s.f.SessionID); p != "" {
 		if fi, err := os.Stat(p); err == nil {
 			v.LastActive = strPtr(rfc3339(fi.ModTime()))
 		}
 		tail := readTranscriptTail(p)
 		v.Model = optStr(tail.model)
+		folders = append(tail.cwds, s.f.Cwd)
 		// A limit that has reset no longer stops the session: its next
 		// message goes through.
 		if l := tail.limit; l != nil && l.resetsAt.After(sessionsNow()) {
 			v.AtLimit = &sessionLimit{Window: l.window, ResetsAt: rfc3339(l.resetsAt)}
 		}
 	}
+	v.Worktree = sessionWorktreeOf(folders...)
 	if sl := readSessionLabels(config.ResolvePlaybooksDir(), s.f.SessionID); len(s.labels) > 0 || len(sl) > 0 {
 		v.Labels = &blockLabelsJSON{Launch: s.labels, Session: sl}
 	}

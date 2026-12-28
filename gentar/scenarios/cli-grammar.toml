@@ -422,9 +422,33 @@ obj() { printf %s "$J" | tr '}' '\n' | grep -F "\"session_id\":\"$1\""; }
 obj "$N1" | grep -qF '"tty":null' && obj "$T1" | grep -qF "\"tty\":\"$PT\"" || { echo tty-show-wrong; exit 1; }
 cpb "SELECT session_id, tty FROM SESSIONS" --json | tr -d ' \n' | grep -qF "\"tty\":\"$PT\"" || { echo tty-select-wrong; exit 1; }
 D="$(cpb DESCRIBE SESSIONS --json | tr -d ' \n')"
-[ "$(printf %s "$D" | grep -o '"name":"[^"]*"' | sed -e 's/"name":"//' -e 's/"$//' | tr '\n' ' ')" = "playbook pid session_id cwd kind status name claude_version started_at last_active model launcher config_dir resume tty account at_limit account_at_limit labels " ] && printf %s "$D" | grep -qF '{"name":"tty","type":"Nullable(String)","comment":"The' || { echo tty-describe-wrong; exit 1; }
+[ "$(printf %s "$D" | grep -o '"name":"[^"]*"' | sed -e 's/"name":"//' -e 's/"$//' | tr '\n' ' ')" = "playbook pid session_id cwd kind status name claude_version started_at last_active model launcher config_dir resume tty account at_limit account_at_limit labels worktree " ] && printf %s "$D" | grep -qF '{"name":"tty","type":"Nullable(String)","comment":"The' || { echo tty-describe-wrong; exit 1; }
 echo sessions-tty-ok'''
 contains = "sessions-tty-ok"
+
+[[verify.commands]]
+# The git worktree a session works in (v4.13.0), with a real `git worktree
+# add`: null for a session in the main checkout; the worktree and its branch
+# once the transcript names it, though the session started in the main
+# checkout; SELECT reads it.
+command = '''
+P="$HOME/.claude-playbooks/wtree"; mkdir -p "$HOME/wtmain" && cd "$HOME/wtmain" && W="$(pwd -P)" && T="$(dirname "$W")/wttrees/fix"
+git init -q . && git -c user.name=arena -c user.email=arena@example.com commit -q --allow-empty -m start && git worktree add -q -b fix/login "$T" || { echo wt-git; exit 1; }
+N1=88888888-aaaa-4aaa-8aaa-888888888881; N2=88888888-aaaa-4aaa-8aaa-888888888882
+cpb CREATE PLAYBOOK wtree SET launcher = '' >/dev/null || exit 1
+sleep 600 & A=$!; sleep 600 & B=$!
+trap 'kill $A $B 2>/dev/null' EXIT
+pst() { if [ -r "/proc/$1/stat" ]; then sed 's/.*) //' "/proc/$1/stat" | awk '{print $20}'; else TZ=UTC LC_ALL=C ps -o lstart= -p "$1" | awk '{$1=$1; print}'; fi; }
+sf() { mkdir -p "$P/sessions"; printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":%s000,"procStart":"%s","kind":"interactive","status":"idle"}' "$1" "$2" "$W" "$(date +%s)" "$(pst $1)" > "$P/sessions/$1.json"; }
+sf "$A" "$N1"; sf "$B" "$N2"
+D="$P/projects/$(printf %s "$W" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$D"
+printf '{"type":"user","cwd":"%s"}\n{"type":"user","cwd":"%s"}\n' "$T" "$W" > "$D/$N2.jsonl"
+J="$(cpb SHOW SESSIONS FOR PLAYBOOK wtree --json | tr -d ' \n')"
+printf %s "$J" | grep -o '"worktree":[^}]*' | sort > "$HOME/wt.out"
+printf '"worktree":null\n"worktree":{"path":"%s","branch":"fix/login"\n' "$T" | sort | cmp -s - "$HOME/wt.out" || { echo wt-show-wrong; cat "$HOME/wt.out"; exit 1; }
+cpb "SELECT session_id, worktree FROM SESSIONS" --json | tr -d ' \n' | grep -qF '"branch":"fix/login"' || { echo wt-select-wrong; exit 1; }
+echo sessions-worktree-ok'''
+contains = "sessions-worktree-ok"
 
 [[verify.commands]]
 # SHOW PLAYBOOK --json has model_picker, play, apply, then the account

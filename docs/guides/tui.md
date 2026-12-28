@@ -18,17 +18,17 @@ cpb tui
   work            3 live  5h ━━──────  26% 1h 20m   7d ━━━━━━━━ 100% 3d 0h
   gateway         1 live  no usage reported
 ────────────────────────────────────────────────────────────────────────────────
+    Session                       Playbook Account Folder  Worktree      Active
   Stopped at a limit 1
-▌ ■ release notes                 alpha         work         app          limit
+▌ ■ release notes                 alpha    work    app                    limit
   Working 2
-  ● translate the guide           router        gateway      docs           now
-  ● chapter two                   writer        home         book           now
+  ● translate the guide           router   gateway docs    guide-tr         now
+  ● chapter two                   writer   home    book                     now
   Idle under an hour 1
-  ○ outline                       writer        home         book           28m
+  ○ outline                       writer   home    book                     28m
   Idle today 1
-  □ fix the login test            alpha         work         app             3h
+  □ fix the login test            alpha    work    app     fix/login-test    3h
   Quiet for a day or more 2  folded
-
 
 ────────────────────────────────────────────────────────────────────────────────
   release notes  limit resets in 3d 0h
@@ -64,6 +64,8 @@ Log of what you changed, copied and exported.
 |---|---|
 | `rout` | the sessions, playbooks, accounts and env sets with that in their name |
 | `is:limit`, `is:working @claude-work` | the sessions in that state, on that account |
+| `cwd:dev/app` | the sessions whose folder has that in its path |
+| `wt:login`, `wt:` | the sessions in a git worktree with that in its name or path; in any worktree |
 | `alpha model` | what you can do: change alpha's model |
 
 `enter` goes there, or starts the action.

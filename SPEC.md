@@ -2881,7 +2881,7 @@ what it means, is listed under *DESCRIBE* below.
 | `PLAYBOOKS` | playbook | the `SHOW PLAYBOOK` object, plus the computed `version_tuple` (`play` is the last column) |
 | `ENVS` | env set | the `SHOW ENV` object |
 | `VARS` | variable, per layer, per playbook | one variable of one layer, with its `playbook`, `layer` and `effective` |
-| `SESSIONS` | live Claude Code session | the `SHOW SESSIONS --json` object (`tty`, then `account`, `at_limit`, `account_at_limit` and `labels`, are the last columns) |
+| `SESSIONS` | live Claude Code session | the `SHOW SESSIONS --json` object (`tty`, then `account`, `at_limit`, `account_at_limit`, `labels` and `worktree`, are the last columns) |
 | `USAGE` | allowance (*SHOW USAGE*) | the `SHOW USAGE --json` object |
 | `DEFAULTS` | (one row) | the `SHOW DEFAULTS` object |
 
@@ -3009,6 +3009,7 @@ code to the same lines):
 | `at_limit` | `JSON` | The usage limit the session is stopped at, from its transcript: window and resets_at; null when it is not stopped. |
 | `account_at_limit` | `JSON` | The usage limit the session's account is at, from the latest figure its sessions reported: window and resets_at; null when it is not. |
 | `labels` | `JSON` | The session's labels: launch (from --label at launch) and session (set from inside it with cpb session label); null when it has none. |
+| `worktree` | `JSON` | The linked git worktree the session works in: path, and branch, null when HEAD names none; null when cpb knows of no worktree. |
 
 **`USAGE`**
 
@@ -3156,6 +3157,7 @@ out when it has none, `-` for none.
 | `at_limit` | object or null | the transcript (since v4.8.0): `{"window": "seven_day", "resets_at": "<RFC 3339, UTC>"}` while the session is at a limit, else null |
 | `account_at_limit` | object or null | the latest figure of the session's allowance (since v4.8.0, *SHOW USAGE*): the same shape, while a window of it is at 100 or more and has not reset; set even when the session itself has not tried since. `STATUS` reads `account limit 7d` when only this is set |
 | `labels` | object or null | the launch record and the session's labels file (since v4.9.0, *Session labels*): `{"launch": {...}, "session": {...}}`, each left out when it has none; null when both are empty |
+| `worktree` | object or null | `{"path": "<folder>", "branch": "<branch>"}` (since v4.13.0): the linked git worktree the session works in, `branch` null when its HEAD names none. It is the first in a worktree of the folders the transcript's last 256 KiB name, the latest first, then `cwd`: a session started in the main checkout often works in a worktree. Read from git's `.git` and `HEAD` files; cpb runs no git. A worktree the session reaches only by paths, never as its folder, is not known (null) |
 
 A session's transcript is
 `<config dir>/projects/<cwd, each character outside [A-Za-z0-9] as ->/<id>.jsonl`,
@@ -3164,8 +3166,8 @@ outside the Basic Multilingual Plane.
 If that path is missing, cpb looks under every project directory.
 
 **`SELECT … FROM SESSIONS`** has the same rows. ClickHouse reads
-`started_at` and `last_active` as `DateTime64(3, 'UTC')`, and `at_limit`
-and `labels` as `JSON`.
+`started_at` and `last_active` as `DateTime64(3, 'UTC')`, and `at_limit`,
+`account_at_limit`, `labels` and `worktree` as `JSON`.
 
 **Resuming.** There is no resume statement. `<launcher> --resume <id>`,
 `--continue`, or `cpb run <name> --resume …` hand Claude Code's own flags to
@@ -4413,7 +4415,7 @@ and each change.
 
 | View | Reads | Shows |
 |---|---|---|
-| Sessions | `SHOW SESSIONS`, `SHOW USAGE` | a gauge per account in use, then the live sessions by state |
+| Sessions | `SHOW SESSIONS`, `SHOW USAGE` | a gauge per account in use, then the live sessions by state, with their playbook, account, folder and worktree |
 | Playbooks | `SHOW PLAYBOOKS`, `SHOW SESSIONS` | account, model, env sets, live sessions by state; the most used first |
 | Accounts | `SHOW ACCOUNTS`, `SHOW USAGE` | the stored accounts, and the logins sessions run on without one (`machine`, `playbook:<name>`): used of each window, live sessions |
 | Env sets | `SHOW ENVS` | variables, `used_by`, default |
@@ -4422,6 +4424,11 @@ and each change.
 
 - **The detail** of the selection is beside the list from 104 columns on, and
   in four lines under it below that.
+- **A session row's columns** have headings and are as wide as what is in
+  them. A narrow list drops the folder first, then the worktree, the playbook
+  and last the account. The worktree is the session's label `worktree`
+  (*Session labels*) when it has one, else `worktree`'s branch, else its
+  folder's name.
 - **`o`** opens all of it on a page of its own; a playbook's adds
   `EXPLAIN PLAYBOOK`: the variables a launch gets, with the layer each comes
   from.
@@ -4474,8 +4481,10 @@ twentieth.
 **Keys:** `↑↓`/`jk` move, `/` filters the list, `space` folds a group, `r` reads
 again, `?` is help, `q` quits.
 - `f` opens the finder: one line that sessions, playbooks, accounts, env sets
-  and actions answer. `is:limit`, `is:working`, `is:idle`, `is:quiet` and
-  `@<account>` narrow it to sessions. `enter` goes to the object, or starts the
+  and actions answer. `is:limit`, `is:working`, `is:idle`, `is:quiet`,
+  `@<account>`, `cwd:<text>` (in the folder's path) and `wt:<text>` (in the
+  worktree's name or path; `wt:` alone is every session with one) narrow it
+  to sessions. `enter` goes to the object, or starts the
   action.
 - `c` shows `SHOW CREATE … --skip-secrets` of the selection.
 - `y` copies with OSC 52, the terminal's own clipboard

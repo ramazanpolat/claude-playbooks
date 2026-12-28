@@ -4,17 +4,17 @@
   work            3 live  5h ━━━━──────────  26% 1h 20m   7d ━━━━━━━━━━━━━━ 100% 3d 0h    week used up
   gateway         1 live  no usage reported
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  Stopped at a limit 1                                                │ release notes
-▌ ■ release notes           ╭──────────────────────────────────────────────────────────────╮y limit. Resets in 3d 0h.
-  Working 2                 │  ↑↓ j k   move                Sessions                       │
-  ● translate the guide     │  1-6 tab  views               ■  Stopped at a limit          │
-  ● chapter two             │  enter    act on it           ●  Working                     │
-  Idle under an hour 1      │  o        open all of it      ○  Idle under an hour          │5.5
-  ○ outline                 │  n        new                 ○  Idle today                  │/app
-  Idle today 1              │  :        type a statement    ·  Quiet for a day or more     │39, pid 40049
-  □ fix the login test      │  f        find anything       □  Idle, account at a limit    │o
-  Quiet for a day or more 2 │  /        filter this list                                   │
-                            │  g        group sessions      Every change is a cpb          │ds (y copies this)
+    Session                     Playbook Account Worktree      Active │ release notes
+  Stopped at a limit 1      ╭──────────────────────────────────────────────────────────────╮y limit. Resets in 3d 0h.
+▌ ■ release notes           │  ↑↓ j k   move                Sessions                       │
+  Working 2                 │  1-6 tab  views               ■  Stopped at a limit          │
+  ● translate the guide     │  enter    act on it           ●  Working                     │
+  ● chapter two             │  o        open all of it      ○  Idle under an hour          │5.5
+  Idle under an hour 1      │  n        new                 ○  Idle today                  │/app
+  ○ outline                 │  :        type a statement    ·  Quiet for a day or more     │39, pid 40049
+  Idle today 1              │  f        find anything       □  Idle, account at a limit    │o
+  □ fix the login test      │  /        filter this list                                   │
+  Quiet for a day or more 2 │  g        group sessions      Every change is a cpb          │ds (y copies this)
                             │  space    fold a group        statement: you see it and      │' && al --resume bfb2d221-
                             │  y        copy                its plan before it runs.       │a71dae9
                             │  c        as statements                                      │

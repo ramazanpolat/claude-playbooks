@@ -221,6 +221,21 @@ type Session struct {
 	AtLimit *SessionLimit `json:"at_limit"`
 	// AccountAtLimit (v4.8.0): the limit the session's account is at.
 	AccountAtLimit *SessionLimit `json:"account_at_limit"`
+	// Labels (v4.9.0) and Worktree (v4.13.0): nil from an older cpb.
+	Labels   *SessionLabels   `json:"labels"`
+	Worktree *SessionWorktree `json:"worktree"`
+}
+
+// SessionLabels are a session's labels, by who set them.
+type SessionLabels struct {
+	Launch  map[string]string `json:"launch"`
+	Session map[string]string `json:"session"`
+}
+
+// SessionWorktree is the linked git worktree a session works in.
+type SessionWorktree struct {
+	Path   string  `json:"path"`
+	Branch *string `json:"branch"`
 }
 
 // Usage is one row of SHOW USAGE --json (v4.8.0).
