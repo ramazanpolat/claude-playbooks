@@ -451,6 +451,34 @@ echo sessions-worktree-ok'''
 contains = "sessions-worktree-ok"
 
 [[verify.commands]]
+# A session's process domain as Claude Code writes it on Linux (2.1.358):
+# linux:<machine id>:pid:[<n>]. One of this machine is judged by its
+# process, so a killed session is gone from the list and is resumed; one of
+# another machine stays listed and is refused. Elsewhere than on Linux
+# Claude Code writes the system's name, and there is nothing to check.
+command = '''
+[ -r /proc/self/ns/pid ] || { echo sessions-domain-ok; exit 0; }
+P="$HOME/.claude-playbooks/domain"; mkdir -p "$HOME/domw" "$HOME/domfk" && cd "$HOME/domw" && W="$(pwd -P)" || exit 1
+cpb CREATE PLAYBOOK domain SET launcher = '' >/dev/null || exit 1
+printf '#!/bin/sh\necho "$*" > "$HOME/dom.args"\n' > "$HOME/domfk/claude"; chmod 755 "$HOME/domfk/claude"
+NS="$(readlink /proc/self/ns/pid)"; ID="$(cat /etc/machine-id 2>/dev/null)"
+H1=99999999-aaaa-4aaa-8aaa-999999999991; K1=99999999-aaaa-4aaa-8aaa-999999999992; O1=99999999-aaaa-4aaa-8aaa-999999999993
+sleep 600 & A=$!; sleep 600 & B=$!; trap 'kill $A 2>/dev/null' EXIT
+st() { sed 's/.*) //' "/proc/$1/stat" | awk '{print $20}'; }
+sf() { mkdir -p "$P/sessions"; printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":%s000,"procStart":"%s","pidDomain":"%s","kind":"interactive","status":"idle"}' "$1" "$2" "$W" "$(date +%s)" "$(st $1)" "$3" > "$P/sessions/$2.json"; }
+sf $A $H1 "linux:$ID:$NS"; sf $B $K1 "linux:$ID:$NS"; sf $B $O1 "linux:ffffffffffffffffffffffffffffffff:$NS"
+kill -9 $B; wait $B 2>/dev/null
+D="$P/projects/$(printf %s "$W" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$D"; for i in $H1 $K1 $O1; do printf '{"type":"user","cwd":"%s"}\n' "$W" > "$D/$i.jsonl"; done
+J="$(cpb SHOW SESSIONS FOR PLAYBOOK domain --json)"
+printf %s "$J" | grep -q $H1 && printf %s "$J" | grep -q $O1 && ! printf %s "$J" | grep -q $K1 || { echo domain-list-wrong; printf '%s\n' "$J"; exit 1; }
+PATH="$HOME/domfk:$PATH"; export PATH
+cpb run domain --resume $K1 >/dev/null 2>&1 && grep -q -- "--resume $K1" "$HOME/dom.args" || { echo killed-not-resumed; exit 1; }
+cpb run domain --resume $H1 2> "$HOME/dom.err" && { echo live-resumed; exit 1; }; grep -q 'is still running' "$HOME/dom.err" || { echo live-refusal-wrong; exit 1; }
+cpb run domain --resume $O1 2> "$HOME/dom.err" && { echo other-resumed; exit 1; }; grep -q 'another pid domain' "$HOME/dom.err" || { echo other-refusal-wrong; exit 1; }
+echo sessions-domain-ok'''
+contains = "sessions-domain-ok"
+
+[[verify.commands]]
 # SHOW PLAYBOOK --json has model_picker, play, apply, then the account
 # fields (v4.2.0), and DESCRIBE PLAYBOOKS lists the columns in that order.
 command = '''

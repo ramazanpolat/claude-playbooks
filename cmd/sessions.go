@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ramazanpolat/claude-playbooks/internal/config"
@@ -272,8 +273,39 @@ func psTable() map[int]procInfo {
 	return parsePs(b, false, nil)
 }
 
-// pidDomain is this host's pid domain, as Claude Code writes it.
+// pidDomain is this host's pid domain as Claude Code writes it on macOS,
+// and as it did on Linux before it named the machine there.
 var pidDomain = runtime.GOOS
+
+// linuxPIDDomain is the pid domain Claude Code writes on Linux (observed on
+// 2.1.358): linux, the machine's id, "" when it has none, and the pid
+// namespace, "linux:<id>:pid:[<n>]". The namespace alone names no machine:
+// the first one has the same number on every kernel. "" when the namespace
+// cannot be read, which no session file holds.
+func linuxPIDDomain(machineID, pidNS string) string {
+	ns, err := os.Readlink(pidNS)
+	if err != nil {
+		return ""
+	}
+	id, _ := os.ReadFile(machineID)
+	return "linux:" + strings.TrimSpace(string(id)) + ":" + ns
+}
+
+// ownPIDDomain is the domain this process's own pids are in, "" outside
+// Linux.
+var ownPIDDomain = sync.OnceValue(func() string {
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+	return linuxPIDDomain("/etc/machine-id", "/proc/self/ns/pid")
+})
+
+// elsewhere reports whether the session's pid is one of another pid domain
+// (a sandbox, a container, another host), which says nothing about the
+// processes here.
+func (f *sessionFile) elsewhere() bool {
+	return f.PIDDomain != "" && f.PIDDomain != pidDomain && f.PIDDomain != ownPIDDomain()
+}
 
 // sessionDirs is every config dir whose sessions are listed: the playbooks
 // and the plain directories in cpb's state, and apart, the playbooks whose
@@ -386,7 +418,7 @@ func readSessionFiles(dirs []sessionDir) []liveSession {
 	}
 	var pids []int
 	for _, s := range all {
-		if s.f.PIDDomain == "" || s.f.PIDDomain == pidDomain {
+		if !s.f.elsewhere() {
 			pids = append(pids, s.f.PID)
 		}
 	}
@@ -394,7 +426,7 @@ func readSessionFiles(dirs []sessionDir) []liveSession {
 	var out []liveSession
 	for _, s := range all {
 		switch {
-		case s.f.PIDDomain != "" && s.f.PIDDomain != pidDomain:
+		case s.f.elsewhere():
 			s.state = liveUnknown
 		default:
 			info, ok := starts[s.f.PID]
