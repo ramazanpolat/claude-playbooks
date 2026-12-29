@@ -12,7 +12,8 @@ import (
 // Claude Code on Linux (seen on 2.1.358) writes linux:<machine id>:pid:[<n>]
 // as a session's pid domain. The value is built here from the machine's own
 // files, not by cpb's code: one written on this machine is this machine's,
-// so a killed session is over and a running one is live.
+// so a killed session is over and a running one is live. On a machine with no
+// id both stay unknown: another one without an id writes the same.
 func TestLinuxSessionOfThisMachine(t *testing.T) {
 	ns, err := os.Readlink("/proc/self/ns/pid")
 	if err != nil {
@@ -41,17 +42,23 @@ func TestLinuxSessionOfThisMachine(t *testing.T) {
 	write(902, sidDead, here)
 	write(903, sidReuse, "linux:ffffffffffffffffffffffffffffffff:"+ns)
 	write(904, sidOld, "linux::pid:[1]")
+	noID := len(strings.TrimSpace(string(id))) == 0
 	got := map[string]liveState{}
 	for _, s := range readSessionFiles([]sessionDir{d}) {
 		got[s.f.SessionID] = s.state
 	}
-	if s, ok := got[sidLive]; !ok || s != live {
-		t.Errorf("running here: %v %v", s, ok)
+	others := []string{sidReuse, sidOld}
+	if noID {
+		others = append(others, sidLive, sidDead)
+	} else {
+		if s, ok := got[sidLive]; !ok || s != live {
+			t.Errorf("running here: %v %v", s, ok)
+		}
+		if s, ok := got[sidDead]; ok {
+			t.Errorf("killed here, still listed: %v", s)
+		}
 	}
-	if s, ok := got[sidDead]; ok {
-		t.Errorf("killed here, still listed: %v", s)
-	}
-	for _, id := range []string{sidReuse, sidOld} {
+	for _, id := range others {
 		if got[id] != liveUnknown {
 			t.Errorf("%s: another machine or container: %v", id, got[id])
 		}

@@ -278,17 +278,23 @@ func psTable() map[int]procInfo {
 var pidDomain = runtime.GOOS
 
 // linuxPIDDomain is the pid domain Claude Code writes on Linux (observed on
-// 2.1.358): linux, the machine's id, "" when it has none, and the pid
-// namespace, "linux:<id>:pid:[<n>]". The namespace alone names no machine:
-// the first one has the same number on every kernel. "" when the namespace
-// cannot be read, which no session file holds.
+// 2.1.358): linux, the machine's id and the pid namespace,
+// "linux:<id>:pid:[<n>]". "" when one of them cannot be read, which no
+// session file holds. Claude Code leaves the id empty on a machine that has
+// none, but the namespace alone names no machine: the first one has the same
+// number on every kernel, so another such machine that shares the folder
+// writes the same domain, and its running session would pass for a killed one.
 func linuxPIDDomain(machineID, pidNS string) string {
 	ns, err := os.Readlink(pidNS)
 	if err != nil {
 		return ""
 	}
-	id, _ := os.ReadFile(machineID)
-	return "linux:" + strings.TrimSpace(string(id)) + ":" + ns
+	b, _ := os.ReadFile(machineID)
+	id := strings.TrimSpace(string(b))
+	if id == "" {
+		return ""
+	}
+	return "linux:" + id + ":" + ns
 }
 
 // ownPIDDomain is the domain this process's own pids are in, "" outside

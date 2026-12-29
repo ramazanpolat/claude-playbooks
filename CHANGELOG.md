@@ -29,7 +29,9 @@
 - **Linux: a session that was killed can be resumed again.** Current Claude Code
   (seen on 2.1.358) names the machine and its pid namespace in a session's
   file. cpb took every such session for one of another machine: it listed it
-  after its process was gone, refused `--resume`, and offered no copy.
+  after its process was gone, refused `--resume`, and offered no copy. A
+  machine with no `/etc/machine-id` (many containers) is still refused: nothing
+  in the file tells its sessions from those of another machine without one.
 - **An account with a `claude_token` starts at a terminal.** On a first start
   Claude Code showed "Select login method" although it had the token. cpb now
   marks its onboarding done in the playbook's `.claude.json` when the file does

@@ -3182,7 +3182,9 @@ claude starts, cpb checks:
   with no recorded start time. On Linux a session is this machine's when its
   file names this machine's id and pid namespace, as Claude Code writes them
   (`linux:<machine id>:pid:[<n>]`; since v4.13.0), or `linux` alone, as
-  older versions did. There is no `--force`. The refusal names the
+  older versions did. A machine with no `/etc/machine-id` (many containers)
+  names itself in none: another one like it writes the same, so its sessions
+  cannot be told apart and are refused as another machine's. There is no `--force`. The refusal names the
   playbook, the pid, the folder the session runs in and its name, so the
   terminal running it can be found, and the ways on: close that one; open
   a copy of it under a new id, `<launcher> --resume <id> --fork-session`

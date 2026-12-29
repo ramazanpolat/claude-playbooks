@@ -454,8 +454,9 @@ contains = "sessions-worktree-ok"
 # A session's process domain as Claude Code writes it on Linux (2.1.358):
 # linux:<machine id>:pid:[<n>]. One of this machine is judged by its
 # process, so a killed session is gone from the list and is resumed; one of
-# another machine stays listed and is refused. Elsewhere than on Linux
-# Claude Code writes the system's name, and there is nothing to check.
+# another machine stays listed and is refused, and so are all three on a
+# machine with no id, which nothing tells from another without one. Elsewhere
+# than on Linux Claude Code writes the system's name: nothing to check.
 command = '''
 [ -r /proc/self/ns/pid ] || { echo sessions-domain-ok; exit 0; }
 P="$HOME/.claude-playbooks/domain"; mkdir -p "$HOME/domw" "$HOME/domfk" && cd "$HOME/domw" && W="$(pwd -P)" || exit 1
@@ -470,8 +471,12 @@ sf $A $H1 "linux:$ID:$NS"; sf $B $K1 "linux:$ID:$NS"; sf $B $O1 "linux:fffffffff
 kill -9 $B; wait $B 2>/dev/null
 D="$P/projects/$(printf %s "$W" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$D"; for i in $H1 $K1 $O1; do printf '{"type":"user","cwd":"%s"}\n' "$W" > "$D/$i.jsonl"; done
 J="$(cpb SHOW SESSIONS FOR PLAYBOOK domain --json)"
-printf %s "$J" | grep -q $H1 && printf %s "$J" | grep -q $O1 && ! printf %s "$J" | grep -q $K1 || { echo domain-list-wrong; printf '%s\n' "$J"; exit 1; }
+printf %s "$J" | grep -q $H1 && printf %s "$J" | grep -q $O1 && if [ -n "$ID" ]; then ! printf %s "$J" | grep -q $K1; else printf %s "$J" | grep -q $K1; fi || { echo domain-list-wrong; printf '%s\n' "$J"; exit 1; }
 PATH="$HOME/domfk:$PATH"; export PATH
+if [ -z "$ID" ]; then
+  for i in $H1 $K1 $O1; do cpb run domain --resume $i 2> "$HOME/dom.err" && { echo no-id-resumed; exit 1; }; grep -q 'another pid domain' "$HOME/dom.err" || { echo no-id-refusal-wrong; exit 1; }; done
+  echo sessions-domain-ok; exit 0
+fi
 cpb run domain --resume $K1 >/dev/null 2>&1 && grep -q -- "--resume $K1" "$HOME/dom.args" || { echo killed-not-resumed; exit 1; }
 cpb run domain --resume $H1 2> "$HOME/dom.err" && { echo live-resumed; exit 1; }; grep -q 'is still running' "$HOME/dom.err" || { echo live-refusal-wrong; exit 1; }
 cpb run domain --resume $O1 2> "$HOME/dom.err" && { echo other-resumed; exit 1; }; grep -q 'another pid domain' "$HOME/dom.err" || { echo other-refusal-wrong; exit 1; }
