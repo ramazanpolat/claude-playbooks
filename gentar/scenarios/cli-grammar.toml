@@ -464,7 +464,10 @@ cpb CREATE PLAYBOOK domain SET launcher = '' >/dev/null || exit 1
 printf '#!/bin/sh\necho "$*" > "$HOME/dom.args"\n' > "$HOME/domfk/claude"; chmod 755 "$HOME/domfk/claude"
 NS="$(readlink /proc/self/ns/pid)"; ID="$(cat /etc/machine-id 2>/dev/null)"
 H1=99999999-aaaa-4aaa-8aaa-999999999991; K1=99999999-aaaa-4aaa-8aaa-999999999992; O1=99999999-aaaa-4aaa-8aaa-999999999993
-sleep 600 & A=$!; sleep 600 & B=$!; trap 'kill $A 2>/dev/null' EXIT
+sleep 600 & A=$!; sleep 600 & B=$!
+# No session stays listed for the checks after this one: on a terminal, one
+# pid drawn over another redraws only the digits that differ.
+trap 'kill $A 2>/dev/null; rm -rf "$P/sessions"' EXIT
 st() { sed 's/.*) //' "/proc/$1/stat" | awk '{print $20}'; }
 sf() { mkdir -p "$P/sessions"; printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":%s000,"procStart":"%s","pidDomain":"%s","kind":"interactive","status":"idle"}' "$1" "$2" "$W" "$(date +%s)" "$(st $1)" "$3" > "$P/sessions/$2.json"; }
 sf $A $H1 "linux:$ID:$NS"; sf $B $K1 "linux:$ID:$NS"; sf $B $O1 "linux:ffffffffffffffffffffffffffffffff:$NS"
