@@ -63,12 +63,26 @@ jobs:
       # arena's lock and bench workspaces use fixed /tmp paths on purpose.
       - name: temp files into the job's temp dir
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: remove stale key files
+        run: rm -f "$RUNNER_TEMP/bench_key" "$RUNNER_TEMP/gentar_clone_key"
       - uses: actions/checkout@v4
       - id: plan
         # Event text reaches the planner through env, never pasted into
         # the script: a PR body is text a stranger can write.
-        run: python3 gentar/plan.py plan
+        run: |
+          # The planner is gentar's, fetched by the starter: a private gentar
+          # needs its key here too (see the checks job).
+          if [ -n "$CLONE_KEY" ]; then
+            (umask 077; printf '%s\n' "$CLONE_KEY" > "$RUNNER_TEMP/gentar_clone_key")
+            chmod 600 "$RUNNER_TEMP/gentar_clone_key"
+            export GENTAR_CLONE_SSH_KEY="$RUNNER_TEMP/gentar_clone_key"
+          fi
+          gentar/run.sh --plan
         env:
+          CLONE_KEY: ${{ secrets.GENTAR_CLONE_KEY }}
+          GENTAR_REPO_URL: ${{ vars.GENTAR_REPO_URL }}
+          GENTAR_REF: ${{ github.event.inputs.gentar_ref || vars.GENTAR_REF }}
+          GENTAR_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           SCENARIO_INPUT: ${{ github.event.inputs.scenario }}
@@ -76,6 +90,9 @@ jobs:
           GENTAR_FLOOR: ${{ vars.GENTAR_FLOOR }}   # only read without a policy.toml
           GENTAR_CI_RUNNER: ${{ vars.GENTAR_CI_RUNNER }}   # validated, and logged as runner=
           GENTAR_BENCH_LABEL: ${{ vars.GENTAR_BENCH_LABEL }}   # the bench runner's label
+      - name: remove key files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/bench_key" "$RUNNER_TEMP/gentar_clone_key"
 
   checks:
     needs: plan
@@ -146,7 +163,7 @@ jobs:
           CLONE_KEY: ${{ secrets.GENTAR_CLONE_KEY }}
           GENTAR_REPO_URL: ${{ vars.GENTAR_REPO_URL }}
           # Engine ref: a dispatch input, else the repository variable
-          # GENTAR_REF, else run.sh's pin. The variable is how an adopter
+          # GENTAR_REF, else gentar/engine.toml's pin. The variable is how an adopter
           # proves an untagged engine (a branch, a release candidate) in CI
           # on PRs and tags without editing a kit file; delete it after.
           GENTAR_REF: ${{ github.event.inputs.gentar_ref || vars.GENTAR_REF }}

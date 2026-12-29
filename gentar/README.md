@@ -14,7 +14,7 @@ can hand to an agent to fix what failed.
 | trigger | `.github/workflows/gentar-arena.yml`: plan and checks, GitHub-hosted. Phase 2 runs in the private mirror `ramazanpolat/claude-playbooks-arena` (`[arena] bench = "mirror"`) | the kit's public variant, unedited |
 | run policy | `policy.toml` — which suites run when (see "Run policy") | see file |
 | dry-run hooks | `hooks.py` — `prepare()`, `HIDE_FROM_PATH`, `SKIP_STEP_SUBSTR` | see file |
-| engine pin | `GENTAR_REF` in `run.sh` — a release tag, re-fetched every run | `v0.12.0` |
+| engine pin | `engine.toml` — a release tag, its commit and the scenario format; `gentar/run.sh --update` moves it | `v0.13.0` |
 
 ## Quickstart (local)
 
@@ -24,7 +24,7 @@ installed and logged in once, reachable over SSH.
 
 ```bash
 gentar/run.sh --stage-engine   # clone the pinned engine; no Docker, no bench
-gentar/dryrun.py               # replay every suite locally (~1s)
+gentar/run.sh --dryrun         # replay every suite locally, no bench
 gentar/run.sh cli-head-build   # the real thing
 ls gentar/reports/             # report-<run_id>.md per run
 ```
@@ -110,9 +110,10 @@ together.
   Splitting the code change and the scenario change across two PRs
   leaves main red in between, and a red main teaches people to ignore
   the arena.
-- **The engine changed** — nothing happens until someone bumps
-  `GENTAR_REF` in `run.sh`. That is a deliberate change: bump, run every
-  suite, commit the bump on its own with the outcome in the message.
+- **The engine changed** — nothing happens until someone moves the pin in
+  `engine.toml`. That is a deliberate change: `gentar/run.sh --update` shows
+  what a newer release would change, `--write` makes the branch; run every
+  suite and merge it as a pull request of its own.
 - **The repo grew behaviour nothing asserts** — the case with no
   failure. Existing suites still pass, the board stays green, and
   coverage decays quietly. Nothing catches this by running; someone has
@@ -136,7 +137,7 @@ up. The diff is there for that.
 ## Run policy — which suites run when
 
 Decided once, in `gentar/policy.toml`, and carried out by the workflow
-without further thought. `gentar/plan.py` is its only reader; the
+without further thought. `gentar/run.sh --plan` is its only reader; the
 workflow's first job asks it what this event should run.
 
 This repository is public, so it is in **mirror mode** (`[arena] bench =
@@ -242,12 +243,12 @@ Exit `2` is a refusal before any bench existed — a missing credential,
 an unknown scenario name, a budget cap below the suite's declared spend.
 A refusal is a usage error in the invocation, never a red test.
 
-The engine is pinned by `GENTAR_REF`, re-fetched and re-checked-out on
-every run, **and the coordinator image is rebuilt from it**. That last
+The engine is pinned by `engine.toml` (`GENTAR_REF` in the environment
+overrides it for one run) and checked against that commit before every run, **and the coordinator image is rebuilt from it**. That last
 part is not optional: the compose service is `build: ./coordinator`, so
 without a build step `docker compose run` reuses a cached image, and on a
 long-lived runner that image drifts months behind the source while
-`GENTAR_REF` looks perfectly honoured. A fresh checkout is not a fresh
+the pin looks perfectly honoured. A fresh checkout is not a fresh
 engine.
 
 ## Suites
@@ -339,8 +340,8 @@ Every kit file is byte-identical to the pinned engine's copy; `gentar/run.sh
 ## Before you push a suite
 
 ```bash
-gentar/dryrun.py                                   # every suite
-gentar/dryrun.py gentar/scenarios/cli-head-build.toml
+gentar/run.sh --dryrun                                   # every suite
+gentar/run.sh --dryrun gentar/scenarios/cli-head-build.toml
 ```
 
 Needs **python 3.11+, or 3.9/3.10 with `tomli`** (`pip install tomli`) —
@@ -452,11 +453,11 @@ gentar/
   scenarios/*.toml   # suites (this repo's own)
   policy.toml        # run policy — which suites run when (this repo's own)
   hooks.py           # dry-run hooks: prepare(), HIDE_FROM_PATH (this repo's own)
-  run.sh             # kit — stage, run, report; --check, --plan, --down
-  dryrun.py          # kit — local, bench-less step/assertion replay
-  plan.py            # kit — the run policy's only reader
-  release-gate.sh    # kit — may this commit be released?
-  mirror.sh          # kit — phase 2 in the private mirror; posts arena/phase2
+  run.sh             # kit — the starter: fetches that gentar and hands over to it
+  engine.toml        # which gentar runs: release tag, commit, format
+  release-gate.sh    # kit (starter) — may this commit be released?
+  mirror.sh          # kit (starter) — phase 2 in the private mirror; posts arena/phase2
+  .engine/           # the gentar engine.toml names (gitignored, fetched once)
   reports/           # run reports land here (gitignored)
   .arena/            # gentar checkout (gitignored, auto-cloned)
 ```

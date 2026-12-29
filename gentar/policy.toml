@@ -1,5 +1,5 @@
 # This repo's run policy — which suites run when. Decided once, at
-# adaptation (AGENTS.md, decision 5); read only by gentar/plan.py, which
+# adaptation (AGENTS.md, decision 5); read only by gentar/run.sh --plan, which
 # the kit's workflow asks what to run. Unknown keys are refused, so a typo
 # cannot silently mean a default.
 

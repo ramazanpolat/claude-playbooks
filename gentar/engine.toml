@@ -1,0 +1,6 @@
+# Which gentar this repository runs. gentar/run.sh --update moves it.
+ref = "v0.13.0"
+# The commit that release is. A tag that was moved is refused.
+commit = "25d864cd06d8e8e2646fa1ef81f15c66c06fcaac"
+# The scenario format the files here are written for.
+format = 2
