@@ -1,8 +1,8 @@
 """This repo's dry-run hooks — the only part of the dry-run that is yours.
 
-gentar/dryrun.py is the kit's file and stays byte-identical to the pinned
-engine's copy (`gentar/run.sh --check` compares), so everything a subject
-needs to adapt lives here. Any name left out keeps dryrun.py's default.
+The dry-run itself (`gentar/run.sh --dryrun`) is gentar's own program, run
+from the release engine.toml names, so everything a subject needs to adapt
+lives here. Any name left out keeps its default.
 REPO below is the checkout, for a prepare() that builds from it.
 """
 import os
