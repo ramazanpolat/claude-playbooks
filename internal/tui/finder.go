@@ -51,6 +51,15 @@ func score(word string, fields ...string) int {
 	return best
 }
 
+// inPath is whether a path has text in it, in lower case, as the screen
+// shows it. Text that starts with / is looked for in the whole path too, as
+// one copied from a shell; other text is not, since the home folder's own
+// name is in nearly every path.
+func (m *Model) inPath(path, text string) bool {
+	return strings.Contains(strings.ToLower(m.short(path)), text) ||
+		strings.HasPrefix(text, "/") && strings.Contains(strings.ToLower(path), text)
+}
+
 func letter(b byte) bool { return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b >= 0x80 }
 
 // stateWords are what is: takes for each state.
@@ -61,7 +70,7 @@ func (m *Model) hits() []hit {
 	terms := strings.Fields(strings.ToLower(f.in.String()))
 	var out []hit
 	// add keeps a hit every term matches. session is set for sessions only:
-	// is:<state> and @<account> narrow those.
+	// is:<state>, @<account>, cwd:<folder> and wt:<worktree> narrow those.
 	add := func(k int, h hit, bonus int, session *Session, fields ...string) {
 		if f.k != 0 && f.k != k {
 			return
@@ -78,8 +87,19 @@ func (m *Model) hits() []hit {
 				if session != nil && strings.HasPrefix(strings.ToLower(deref(session.Account)), t[1:]) {
 					s = 50
 				}
+			case strings.HasPrefix(t, "cwd:"):
+				if session != nil && m.inPath(session.Cwd, t[4:]) {
+					s = 50
+				}
+			case strings.HasPrefix(t, "wt:"):
+				if session != nil && session.worktree() != "" && (matches(t[3:], session.worktree()) || m.inPath(session.worktreePath(), t[3:])) {
+					s = 50
+				}
 			default:
 				s = score(t, fields...)
+				if s == 0 && session != nil && strings.HasPrefix(t, "/") && (m.inPath(session.Cwd, t) || m.inPath(session.worktreePath(), t)) {
+					s = 15 // as score's middle of a later field
+				}
 			}
 			if s == 0 {
 				return
@@ -92,7 +112,7 @@ func (m *Model) hits() []hit {
 	all := len(terms) == 0 && f.k == 0
 	for i, s := range m.st.sessions(func(*Session) bool { return true }) {
 		if st := s.state(m.now); !all || st <= stRecent { // nothing typed: what needs a look or moves
-			add(1, hit{o: obj{kSession, s.SessionID}}, 300-60*st-min(i, 59), s, s.title(), s.Playbook, deref(s.Account), base(s.Cwd), modelName(deref(s.Model)))
+			add(1, hit{o: obj{kSession, s.SessionID}}, 300-60*st-min(i, 59), s, s.title(), s.Playbook, deref(s.Account), base(s.Cwd), s.worktree(), m.short(s.Cwd), m.short(s.worktreePath()), modelName(deref(s.Model)))
 		}
 	}
 	if !all {
@@ -202,7 +222,7 @@ func (m *Model) findView(h int) []string {
 	f.settle(hs)
 	in := "  " + fg(m.th.accent).Bold(true).Render("› ") + f.in.view(m.w-6, nil)
 	if f.in.String() == "" {
-		in += m.th.dim("a session, a playbook, an account, or what to do: \"reviewer account\"")
+		in += m.th.dim("a session, an account, what to do;  @account cwd:folder wt:worktree")
 	}
 	ks := "  "
 	for i, k := range findKinds {
@@ -217,7 +237,7 @@ func (m *Model) findView(h int) []string {
 	if len(hs) == 0 {
 		return append(out, block([]string{"", "  " + m.th.dim("Nothing matches.")}, m.w, h)...)
 	}
-	return append(out, m.listAndDetail(len(hs), f.pos, h, func(i, w int) string { return m.hitLine(hs[i], i == f.pos, w) }, f.on.o)...)
+	return append(out, m.listAndDetail(len(hs), f.pos, h, nil, func(i, w int) string { return m.hitLine(hs[i], i == f.pos, w) }, f.on.o)...)
 }
 
 func (m *Model) hitLine(h hit, sel bool, w int) string {
@@ -239,8 +259,7 @@ func (m *Model) hitLine(h hit, sel bool, w int) string {
 	switch h.o.kind {
 	case kSession:
 		if s := m.st.session(h.o.id); s != nil {
-			return m.th.row(w, sel, cell{" session", 11, mute, false}, m.mark(s), cell{s.title(), max(8, rest-2-34), name, false},
-				cell{" " + s.Playbook, 14, mute, false}, cell{" " + deref(s.Account), 13, mute, false}, cell{since(m.now.Sub(s.active())) + " ", 7, mute, true})
+			return m.th.row(w, sel, append([]cell{{" session", 11, mute, false}}, m.sessionCells(s, sel, w-11)...)...)
 		}
 	case kPlaybook:
 		if p := m.st.playbook(h.o.id); p != nil {

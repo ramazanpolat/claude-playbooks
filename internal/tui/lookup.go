@@ -79,6 +79,29 @@ func (s Session) title() string {
 	return base(s.Cwd)
 }
 
+// worktree names the git worktree a session works in: what a label
+// "worktree" says, else the branch cpb found there, else its folder's name;
+// "" when none is known.
+func (s Session) worktree() string {
+	if l := s.Labels; l != nil {
+		if v := orWord(l.Session["worktree"], l.Launch["worktree"]); v != "" {
+			return v
+		}
+	}
+	if s.Worktree == nil {
+		return ""
+	}
+	return orWord(deref(s.Worktree.Branch), base(s.Worktree.Path))
+}
+
+// worktreePath is that worktree's folder, "" when cpb did not find it.
+func (s Session) worktreePath() string {
+	if s.Worktree == nil {
+		return ""
+	}
+	return s.Worktree.Path
+}
+
 func base(p string) string {
 	p = strings.TrimRight(p, "/")
 	return p[strings.LastIndexByte(p, '/')+1:]

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -141,7 +142,7 @@ func (m *Model) sessionItems() []item {
 	by := map[string][]*Session{}
 	var keys []string
 	for _, s := range m.st.sessions(func(s *Session) bool {
-		return matches(m.filter, s.title(), s.Playbook, deref(s.Account), s.Cwd, deref(s.Model), modelName(deref(s.Model)), s.SessionID)
+		return matches(m.filter, s.title(), s.Playbook, deref(s.Account), s.Cwd, s.worktree(), s.worktreePath(), deref(s.Model), modelName(deref(s.Model)), s.SessionID)
 	}) {
 		var k string
 		switch groupings[m.group] {
@@ -319,12 +320,16 @@ func (m *Model) board(h int) []string {
 	if len(its) == 0 {
 		return append(out, block([]string{"", "  " + m.th.dim(m.empty())}, m.w, h)...)
 	}
-	return append(out, m.listAndDetail(len(its), p.at, h, func(i, w int) string { return m.line(its[i], i == p.at, w) }, p.on)...)
+	var head func(int) string
+	if m.view == vSessions {
+		head = m.sessionHead
+	}
+	return append(out, m.listAndDetail(len(its), p.at, h, head, func(i, w int) string { return m.line(its[i], i == p.at, w) }, p.on)...)
 }
 
 // listAndDetail lays a list of n lines out with the detail of the one the
 // cursor is on.
-func (m *Model) listAndDetail(n, at, h int, line func(i, w int) string, o obj) []string {
+func (m *Model) listAndDetail(n, at, h int, head func(w int) string, line func(i, w int) string, o obj) []string {
 	lw, lh := m.w, h
 	wide, under := m.w >= wideFrom, 0
 	if wide {
@@ -334,7 +339,11 @@ func (m *Model) listAndDetail(n, at, h int, line func(i, w int) string, o obj) [
 		lh = h - under - 1
 	}
 	var list []string
-	for i := window(n, at, lh); i < n && len(list) < lh; i++ {
+	rows := lh
+	if head != nil && lh >= 6 {
+		list, rows = append(list, head(lw)), lh-1
+	}
+	for i := window(n, at, rows); i < n && len(list) < lh; i++ {
 		list = append(list, line(i, lw))
 	}
 	if wide {
@@ -404,9 +413,13 @@ func (m *Model) brief(o obj) []string {
 				where = append(where, v)
 			}
 		}
+		wt := ""
+		if v := x.worktree(); v != "" {
+			wt = ", worktree " + v
+		}
 		l = []string{th.strong(truncate(x.title(), w-width(st)-2)) + "  " + fg(c).Render(st),
 			strings.Join(append(where, midTruncate(m.short(x.Cwd), max(10, w-40))), th.dim(", ")),
-			th.dim(orWord(deref(x.TTY), "no terminal") + ", pid " + strconv.Itoa(x.PID) + ", started " + since(m.now.Sub(parseTime(x.StartedAt))) + " ago"),
+			th.dim(orWord(deref(x.TTY), "no terminal") + ", pid " + strconv.Itoa(x.PID) + ", started " + since(m.now.Sub(parseTime(x.StartedAt))) + " ago" + wt),
 			th.dim(x.Resume)}
 	} else {
 		for _, x := range m.detail(o, w, false) {
@@ -497,6 +510,84 @@ func (m *Model) line(it item, sel bool, w int) string {
 }
 
 func (m *Model) sessionLine(s *Session, sel bool, w int) string {
+	return m.th.row(w, sel, m.sessionCells(s, sel, w)...)
+}
+
+// column is one of a session row's columns after its title.
+type column struct {
+	head string
+	w    int
+	of   func(*Session) string
+}
+
+// titleLeast is what a session's title keeps while columns are added, and
+// titleGood what it keeps while they grow past their usual width.
+const titleLeast, titleGood = 24, 40
+
+// sessionColumns are the columns a row of w cells has room for, as wide as
+// what is in them, and what is left for the title. The account comes first
+// and in full: it is the last to go on a narrow screen. The others stay at
+// their usual width until the title has room.
+func (m *Model) sessionColumns(w int) (title int, cols []column) {
+	title = w - 1 - 3 - 7
+	pb := column{"Playbook", 14, func(s *Session) string {
+		if strings.HasPrefix(s.Playbook, "/") {
+			return base(s.Playbook)
+		}
+		return s.Playbook
+	}}
+	acct := column{"Account", math.MaxInt - 1, func(s *Session) string { return deref(s.Account) }}
+	wt := column{"Worktree", 30, func(s *Session) string { return s.worktree() }}
+	dir := column{"Folder", 16, func(s *Session) string { return base(s.Cwd) }}
+	got, full := map[string]column{}, map[string]int{}
+	order := []column{acct, pb, wt, dir}
+	for _, c := range order {
+		n := 0
+		for i := range m.st.Sessions {
+			n = max(n, width(c.of(&m.st.Sessions[i])))
+		}
+		if n == 0 {
+			continue // nothing to show in it
+		}
+		// One cell more for the gap before it.
+		full[c.head] = max(n, width(c.head)) + 1
+		want := min(full[c.head]-1, c.w) + 1
+		if c.w = min(want, title-titleLeast); c.w < min(want, 13) {
+			continue
+		}
+		title -= c.w
+		got[c.head] = c
+	}
+	for _, c := range order {
+		if c, ok := got[c.head]; ok {
+			more := max(0, min(full[c.head]-c.w, title-titleGood))
+			c.w += more
+			title -= more
+			got[c.head] = c
+		}
+	}
+	for _, c := range []column{pb, acct, dir, wt} {
+		if c, ok := got[c.head]; ok {
+			cols = append(cols, c)
+		}
+	}
+	return title, cols
+}
+
+// sessionHead names the columns of the rows under it.
+func (m *Model) sessionHead(w int) string {
+	mute := fg(m.th.mute)
+	title, cols := m.sessionColumns(w)
+	cs := []cell{{"   Session", title + 3, mute, false}}
+	for _, c := range cols {
+		cs = append(cs, cell{" " + c.head, c.w, mute, false})
+	}
+	return m.th.row(w, false, append(cs, cell{"Active ", 7, mute, true})...)
+}
+
+// sessionCells is a session's row: its mark, title, columns and when it was
+// last active.
+func (m *Model) sessionCells(s *Session, sel bool, w int) []cell {
 	mute, name := fg(m.th.mute), plain
 	if sel {
 		name = name.Bold(true)
@@ -510,21 +601,11 @@ func (m *Model) sessionLine(s *Session, sel bool, w int) string {
 	case stWork:
 		when = "now"
 	}
-	cs := []cell{mark}
-	col := func(v string, n int) cell { return cell{" " + v, n, mute, false} }
-	pb := s.Playbook
-	if strings.HasPrefix(pb, "/") {
-		pb = base(pb)
+	title, cols := m.sessionColumns(w)
+	cs := []cell{mark, {s.title(), title, name, false}}
+	for _, c := range cols {
+		// From the middle: a branch's end says more than its start.
+		cs = append(cs, cell{" " + midTruncate(c.of(s), c.w-1), c.w, mute, false})
 	}
-	switch rest := w - 1 - 3 - 7; {
-	case rest >= 66:
-		cs = append(cs, cell{s.title(), rest - 40, name, false}, col(pb, 14), col(deref(s.Account), 13), col(base(s.Cwd), 13))
-	case rest >= 50:
-		cs = append(cs, cell{s.title(), rest - 27, name, false}, col(pb, 14), col(deref(s.Account), 13))
-	case rest >= 36:
-		cs = append(cs, cell{s.title(), rest - 14, name, false}, col(pb, 14))
-	default:
-		cs = append(cs, cell{s.title(), rest, name, false})
-	}
-	return m.th.row(w, sel, append(cs, cell{when + " ", 7, mute, true})...)
+	return append(cs, cell{when + " ", 7, mute, true})
 }

@@ -4,18 +4,18 @@
   work            3 live  5h ━━──────  26% 1h 20m   7d ━━━━━━━━ 100% 3d 0h
   gateway         1 live  no usage reported
 ────────────────────────────────────────────────────────────────────────────────
+    Session                       Playbook Account Folder  Worktree      Active
   ~/DEV/app 2
-▌ ■ release notes                 alpha         work         app          limit
-  □ fix the login test            alpha         work         app             3h
+▌ ■ release notes                 alpha    work    app                    limit
+  □ fix the login test            alpha    work    app     fix/login-test    3h
   ~/book 2
-  ● chapter two                   writer        home         book           now
-  ○ outline                       writer        home         book           28m
+  ● chapter two                   writer   home    book                     now
+  ○ outline                       writer   home    book                     28m
   ~/DEV/docs 1
-  ● translate the guide           router        gateway      docs           now
+  ● translate the guide           router   gateway docs    guide-tr         now
   ~/DEV/site 1
-  □ site                          alpha         work         site            2d
+  □ site                          alpha    work    site                      2d
   ~/letters 1
-  · letters                       writer        home         letters         3d
 ────────────────────────────────────────────────────────────────────────────────
   release notes  limit resets in 3d 0h
   work, Opus 5.5, ~/DEV/app

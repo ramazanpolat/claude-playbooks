@@ -1,11 +1,11 @@
-  › ▏a session, a playbook, an account, or what to do: "reviewer account"
+  › ▏a session, an account, what to do;  @account cwd:folder wt:worktree
 
   All   Sessions   Playbooks   Accounts   Env sets   Actions
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-▌ session   ■ release notes          alpha         work           39m │ release notes
-  session   ● translate the guide    router        gateway        20s │ Stopped at the weekly limit. Resets in 3d 0h.
-  session   ● chapter two            writer        home           54s │
-  session   ○ outline                writer        home           28m │ Playbook       alpha
+▌ session    ■ release notes                   alpha    work    limit │ release notes
+  session    ● translate the guide             router   gateway   now │ Stopped at the weekly limit. Resets in 3d 0h.
+  session    ● chapter two                     writer   home      now │
+  session    ○ outline                         writer   home      28m │ Playbook       alpha
                                                                       │ Account        work
                                                                       │ Model          Opus 5.5
                                                                       │ Folder         ~/DEV/app

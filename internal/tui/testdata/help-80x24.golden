@@ -4,17 +4,17 @@
   work  │  ↑↓ j k   move                Sessions                       │0h
   gatewa│  1-6 tab  views               ■  Stopped at a limit          │
 ────────│  enter    act on it           ●  Working                     │────────
-  Stoppe│  o        open all of it      ○  Idle under an hour          │
-▌ ■ rele│  n        new                 ○  Idle today                  │  limit
-  Workin│  :        type a statement    ·  Quiet for a day or more     │
-  ● tran│  f        find anything       □  Idle, account at a limit    │    now
-  ● chap│  /        filter this list                                   │    now
-  Idle u│  g        group sessions      Every change is a cpb          │
-  ○ outl│  space    fold a group        statement: you see it and      │    28m
-  Idle t│  y        copy                its plan before it runs.       │
-  □ fix │  c        as statements                                      │     3h
-  Quiet │  e        export as .cpb      Past sessions:                 │
-        │  r        read again          <launcher> --resume            │
+    Sess│  o        open all of it      ○  Idle under an hour          │ Active
+  Stoppe│  n        new                 ○  Idle today                  │
+▌ ■ rele│  :        type a statement    ·  Quiet for a day or more     │  limit
+  Workin│  f        find anything       □  Idle, account at a limit    │
+  ● tran│  /        filter this list                                   │    now
+  ● chap│  g        group sessions      Every change is a cpb          │    now
+  Idle u│  space    fold a group        statement: you see it and      │
+  ○ outl│  y        copy                its plan before it runs.       │    28m
+  Idle t│  c        as statements                                      │
+  □ fix │  e        export as .cpb      Past sessions:                 │t    3h
+  Quiet │  r        read again          <launcher> --resume            │
         │  q        quit                                               │
 ────────╰──────────────────────────────────────────────────────────────╯────────
   release notes  limit resets in 3d 0h

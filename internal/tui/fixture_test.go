@@ -134,11 +134,16 @@ func fixtureSession(id, pb, launcher, account, name, cwd, status, active, model,
 		pb, pb, 40000+int(id[7]), full, cwd, status, q(name), active, q(model), launcher, "cd '"+cwd+"' && "+launcher+" --resume "+full, q(tty), q(account), or(limit), or(accountLimit))
 }
 
+// with is a session row with more fields.
+func with(row, fields string) string { return strings.TrimSuffix(row, "}") + "," + fields + "}" }
+
 var fixtureSessions = "[" + strings.Join([]string{
 	fixtureSession("bfb2d221", "alpha", "al", "work", "release notes", "/home/me/DEV/app", "idle", "2026-09-28T11:20:06.000Z", "claude-opus-5-5", "ttys039", weekLimit, weekLimit),
-	fixtureSession("bfb2d222", "alpha", "al", "work", "fix the login test", "/home/me/DEV/app", "idle", "2026-09-28T09:00:00.000Z", "claude-opus-5-5", "ttys041", "", weekLimit),
+	with(fixtureSession("bfb2d222", "alpha", "al", "work", "fix the login test", "/home/me/DEV/app", "idle", "2026-09-28T09:00:00.000Z", "claude-opus-5-5", "ttys041", "", weekLimit),
+		`"worktree":{"path":"/home/me/DEV/trees/login-test","branch":"fix/login-test"}`),
 	fixtureSession("bfb2d223", "alpha", "al", "work", "", "/home/me/DEV/site", "idle", "2026-09-26T12:00:00.000Z", "claude-opus-5-5", "ttys042", "", weekLimit),
-	fixtureSession("01e9cca4", "router", "rt", "gateway", "translate the guide", "/home/me/DEV/docs", "busy", "2026-09-28T11:59:40.000Z", "glm-5.3", "", "", ""),
+	with(fixtureSession("01e9cca4", "router", "rt", "gateway", "translate the guide", "/home/me/DEV/docs", "busy", "2026-09-28T11:59:40.000Z", "glm-5.3", "", "", ""),
+		`"labels":{"session":{"worktree":"guide-tr"}},"worktree":null`),
 	fixtureSession("77aa0005", "writer", "wr", "home", "chapter two", "/home/me/book", "busy", "2026-09-28T11:59:06.000Z", "claude-sonnet-5-6", "ttys050", "", ""),
 	fixtureSession("77aa0006", "writer", "wr", "home", "outline", "/home/me/book", "idle", "2026-09-28T11:32:00.000Z", "claude-sonnet-5-6", "ttys051", "", ""),
 	fixtureSession("77aa0007", "writer", "wr", "home", "letters", "/home/me/letters", "idle", "2026-09-25T11:32:00.000Z", "claude-sonnet-5-6", "ttys052", "", ""),

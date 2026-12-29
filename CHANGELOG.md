@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **`cpb tui`: the session list names its columns, and shows the account in
+  full.** Playbook, account, folder and worktree have headings and are as wide
+  as what is in them. Before, the account stood without a heading, cut to 12
+  characters. A narrow list now drops the account last.
+- **`cpb tui` shows the git worktree a session works in,** in the list and in
+  its details. A label `worktree` (`cpb session label worktree=fix/login`)
+  names it when cpb cannot tell.
+- **The finder (`f`) searches the whole folder path and the worktree,** not
+  only the folder's last name. `cwd:app` and `wt:login` narrow it to the
+  sessions there, and `wt:` alone to every session with a worktree. The list's
+  filter (`/`) finds a worktree too.
+- `SHOW SESSIONS --json` and `SELECT … FROM SESSIONS` have a new last field,
+  `worktree`: `{"path", "branch"}`, or null. cpb reads it from git's own files
+  for the folders the session worked in, and runs no git.
+
 ## [v4.12.0] -- 2026-12-28
 
 v4.12.0 closes gaps a review of v4.11.0 found, and makes account failover

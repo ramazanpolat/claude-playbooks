@@ -215,6 +215,10 @@ func (m *Model) sessionDetail(s *sheet, x *Session) {
 	s.kv("Account", orWord(deref(x.Account), "not known, cpb did not start it"))
 	s.kv("Model", modelName(deref(x.Model)))
 	s.kv("Folder", m.short(x.Cwd))
+	s.kv("Worktree", x.worktree())
+	if p := x.worktreePath(); p != "" && p != x.Cwd {
+		s.kv("", m.short(p))
+	}
 	s.kv("Terminal", orWord(deref(x.TTY), "none, in the background")+", pid "+strconv.Itoa(x.PID))
 	s.kv("Started", since(m.now.Sub(parseTime(x.StartedAt)))+" ago")
 	s.head("Resume it once it ends (y copies this)")

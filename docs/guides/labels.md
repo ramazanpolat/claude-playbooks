@@ -38,6 +38,11 @@ cpb session label --list --json       # {"session_id": "...", "labels": {...}}
   `--session` may name only that one. Outside any session, `--session <id>`
   labels a live session by its id, one cpb can confirm is running.
 
+One key has a meaning of its own: `cpb tui` shows the label `worktree` as the
+session's worktree, in place of the one cpb finds itself. Set it for a session
+that edits a worktree by path and never works in its folder:
+`cpb session label worktree=fix/login`.
+
 The two never mix: a session label does not change a launch label of the
 same key, and every place that shows labels shows both, apart.
 

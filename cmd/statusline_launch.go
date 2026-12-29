@@ -96,9 +96,9 @@ func folderSettingsFiles(wd string) []string {
 	return out
 }
 
-// mainCheckoutOf reads a worktree's .git file (gitdir: <main>/.git/worktrees/<n>)
-// for the main checkout; "" when it does not say.
-func mainCheckoutOf(gitFile string) string {
+// gitDirOf is the folder a .git file names (gitdir: <folder>); "" when it
+// names none.
+func gitDirOf(gitFile string) string {
 	b, err := settings.ReadFile(gitFile)
 	if err != nil {
 		return ""
@@ -113,6 +113,13 @@ func mainCheckoutOf(gitFile string) string {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(filepath.Dir(gitFile), dir)
 	}
+	return dir
+}
+
+// mainCheckoutOf reads a worktree's .git file (gitdir: <main>/.git/worktrees/<n>)
+// for the main checkout; "" when it does not say.
+func mainCheckoutOf(gitFile string) string {
+	dir := gitDirOf(gitFile)
 	i := strings.Index(dir, string(filepath.Separator)+".git"+string(filepath.Separator)+"worktrees"+string(filepath.Separator))
 	if i < 0 {
 		return ""
