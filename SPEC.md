@@ -4425,7 +4425,7 @@ and each change.
 - **The detail** of the selection is beside the list from 104 columns on, and
   in four lines under it below that.
 - **A session row's columns** have headings and are as wide as what is in
-  them. A narrow list drops the folder first, then the worktree, the playbook
+  them while there is room; what is cut is cut in the middle. A narrow list drops the folder first, then the worktree, the playbook
   and last the account. The worktree is the session's label `worktree`
   (*Session labels*) when it has one, else `worktree`'s branch, else its
   folder's name.
@@ -4484,8 +4484,8 @@ again, `?` is help, `q` quits.
   and actions answer. `is:limit`, `is:working`, `is:idle`, `is:quiet`,
   `@<account>`, `cwd:<text>` (in the folder's path) and `wt:<text>` (in the
   worktree's name or path; `wt:` alone is every session with one) narrow it
-  to sessions. `enter` goes to the object, or starts the
-  action.
+  to sessions. A path matches as shown, with `~`, and in full when the text
+  starts with `/`. `enter` goes to the object, or starts the action.
 - `c` shows `SHOW CREATE … --skip-secrets` of the selection.
 - `y` copies with OSC 52, the terminal's own clipboard
   (`tea.SetClipboard`): a session's `resume` command (`cd '<cwd>' && <launcher>

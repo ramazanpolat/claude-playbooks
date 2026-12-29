@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -519,12 +520,14 @@ type column struct {
 	of   func(*Session) string
 }
 
-// titleLeast is what a session's title keeps while columns are added.
-const titleLeast = 24
+// titleLeast is what a session's title keeps while columns are added, and
+// titleGood what it keeps while they grow past their usual width.
+const titleLeast, titleGood = 24, 40
 
 // sessionColumns are the columns a row of w cells has room for, as wide as
-// what is in them, and what is left for the title. The account comes first:
-// it is the last to go on a narrow screen.
+// what is in them, and what is left for the title. The account comes first
+// and in full: it is the last to go on a narrow screen. The others stay at
+// their usual width until the title has room.
 func (m *Model) sessionColumns(w int) (title int, cols []column) {
 	title = w - 1 - 3 - 7
 	pb := column{"Playbook", 14, func(s *Session) string {
@@ -533,11 +536,12 @@ func (m *Model) sessionColumns(w int) (title int, cols []column) {
 		}
 		return s.Playbook
 	}}
-	acct := column{"Account", 20, func(s *Session) string { return deref(s.Account) }}
+	acct := column{"Account", math.MaxInt - 1, func(s *Session) string { return deref(s.Account) }}
 	wt := column{"Worktree", 30, func(s *Session) string { return s.worktree() }}
 	dir := column{"Folder", 16, func(s *Session) string { return base(s.Cwd) }}
-	got := map[string]column{}
-	for _, c := range []column{acct, pb, wt, dir} {
+	got, full := map[string]column{}, map[string]int{}
+	order := []column{acct, pb, wt, dir}
+	for _, c := range order {
 		n := 0
 		for i := range m.st.Sessions {
 			n = max(n, width(c.of(&m.st.Sessions[i])))
@@ -546,12 +550,21 @@ func (m *Model) sessionColumns(w int) (title int, cols []column) {
 			continue // nothing to show in it
 		}
 		// One cell more for the gap before it.
-		want := min(max(n, width(c.head)), c.w) + 1
+		full[c.head] = max(n, width(c.head)) + 1
+		want := min(full[c.head]-1, c.w) + 1
 		if c.w = min(want, title-titleLeast); c.w < min(want, 13) {
 			continue
 		}
 		title -= c.w
 		got[c.head] = c
+	}
+	for _, c := range order {
+		if c, ok := got[c.head]; ok {
+			more := max(0, min(full[c.head]-c.w, title-titleGood))
+			c.w += more
+			title -= more
+			got[c.head] = c
+		}
 	}
 	for _, c := range []column{pb, acct, dir, wt} {
 		if c, ok := got[c.head]; ok {

@@ -25,13 +25,17 @@ func worktreeOf(dir string) *sessionWorktree {
 	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
 		f := filepath.Join(d, ".git")
 		if fi, err := os.Lstat(f); err == nil {
-			// A submodule has a .git file too; only a linked worktree's
-			// names a folder under worktrees/.
+			// A submodule has a .git file too. Only the folder a linked
+			// worktree's names has a commondir file, which leads to the
+			// repository it shares.
 			g := ""
 			if fi.Mode().IsRegular() {
 				g = gitDirOf(f)
 			}
-			if g == "" || filepath.Base(filepath.Dir(g)) != "worktrees" {
+			if g == "" {
+				return nil
+			}
+			if c, err := os.Lstat(filepath.Join(g, "commondir")); err != nil || !c.Mode().IsRegular() {
 				return nil
 			}
 			w := &sessionWorktree{Path: d}

@@ -21,7 +21,8 @@ func gitWorktree(t *testing.T, main, wt, gitdir, head string) {
 	if gitdir == "" {
 		gitdir = admin
 	}
-	for f, s := range map[string]string{filepath.Join(wt, ".git"): "gitdir: " + gitdir + "\n", filepath.Join(admin, "HEAD"): head + "\n"} {
+	for f, s := range map[string]string{filepath.Join(wt, ".git"): "gitdir: " + gitdir + "\n", filepath.Join(admin, "HEAD"): head + "\n",
+		filepath.Join(admin, "commondir"): "../..\n"} {
 		if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -35,14 +36,23 @@ func TestWorktreeOf(t *testing.T) {
 	gitWorktree(t, main, at("fix"), "", "ref: refs/heads/claude/fix-login")
 	gitWorktree(t, main, at("rel"), "../../app/.git/worktrees/rel", "ref: refs/heads/rel")
 	gitWorktree(t, main, at("loose"), "", "0123456789012345678901234567890123456789")
-	// A submodule has a .git file too, and is no worktree.
-	sub := filepath.Join(main, "lib")
-	if err := os.MkdirAll(sub, 0o755); err != nil {
-		t.Fatal(err)
+	// A submodule has a .git file too, and is no worktree, also in a folder
+	// named worktrees.
+	submodule := func(at, gitdir string) string {
+		dir, admin := filepath.Join(main, at), filepath.Join(main, ".git", "modules", at)
+		for _, d := range []string{dir, admin} {
+			if err := os.MkdirAll(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for f, s := range map[string]string{filepath.Join(dir, ".git"): "gitdir: " + gitdir + "\n", filepath.Join(admin, "HEAD"): "ref: refs/heads/main\n"} {
+			if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
 	}
-	if err := os.WriteFile(filepath.Join(sub, ".git"), []byte("gitdir: ../.git/modules/lib\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	sub, subIn := submodule("lib", "../.git/modules/lib"), submodule("worktrees/lib", "../../.git/modules/worktrees/lib")
 	for _, c := range []struct{ dir, path, branch string }{
 		{at("fix"), at("fix"), "claude/fix-login"},
 		{filepath.Join(at("fix"), "deep", "er"), at("fix"), "claude/fix-login"},
@@ -50,6 +60,7 @@ func TestWorktreeOf(t *testing.T) {
 		{at("loose"), at("loose"), ""},
 		{main, "", ""},
 		{sub, "", ""},
+		{subIn, "", ""},
 		{dir, "", ""},
 		{at("removed"), "", ""},
 		{"not/absolute", "", ""},

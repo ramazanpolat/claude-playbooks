@@ -51,6 +51,15 @@ func score(word string, fields ...string) int {
 	return best
 }
 
+// inPath is whether a path has text in it, in lower case, as the screen
+// shows it. Text that starts with / is looked for in the whole path too, as
+// one copied from a shell; other text is not, since the home folder's own
+// name is in nearly every path.
+func (m *Model) inPath(path, text string) bool {
+	return strings.Contains(strings.ToLower(m.short(path)), text) ||
+		strings.HasPrefix(text, "/") && strings.Contains(strings.ToLower(path), text)
+}
+
 func letter(b byte) bool { return b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b >= 0x80 }
 
 // stateWords are what is: takes for each state.
@@ -79,15 +88,18 @@ func (m *Model) hits() []hit {
 					s = 50
 				}
 			case strings.HasPrefix(t, "cwd:"):
-				if session != nil && strings.Contains(strings.ToLower(m.short(session.Cwd)), t[4:]) {
+				if session != nil && m.inPath(session.Cwd, t[4:]) {
 					s = 50
 				}
 			case strings.HasPrefix(t, "wt:"):
-				if session != nil && session.worktree() != "" && matches(t[3:], session.worktree(), m.short(session.worktreePath())) {
+				if session != nil && session.worktree() != "" && (matches(t[3:], session.worktree()) || m.inPath(session.worktreePath(), t[3:])) {
 					s = 50
 				}
 			default:
 				s = score(t, fields...)
+				if s == 0 && session != nil && strings.HasPrefix(t, "/") && (m.inPath(session.Cwd, t) || m.inPath(session.worktreePath(), t)) {
+					s = 15 // as score's middle of a later field
+				}
 			}
 			if s == 0 {
 				return

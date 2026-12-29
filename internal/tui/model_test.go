@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // everyScreen are the ways to each screen and each step of an edit.
@@ -188,7 +189,13 @@ func TestFinder(t *testing.T) {
 		"cwd:~/dev/app":    {"release notes", "fix the login test"},
 		"cwd:app wt:login": {"fix the login test"},
 		"cwd:trees":        nil,
-		"fix/login-test":   {"fix the login test"},
+		// An absolute path, as copied from a shell.
+		"cwd:/home/me/dev/app":             {"release notes", "fix the login test"},
+		"wt:/home/me/dev/trees/login-test": {"fix the login test"},
+		"/home/me/dev/app":                 {"release notes", "fix the login test"},
+		// The home folder's own name is in every path, so it finds nothing.
+		"cwd:home/me":    nil,
+		"fix/login-test": {"fix the login test"},
 	} {
 		hs.keys("ctrl+u")
 		hs.typed(q)
@@ -249,6 +256,26 @@ func TestSessionColumns(t *testing.T) {
 		}
 		if h := hs.m.sessionHead(w); width(h) != w {
 			t.Fatalf("%d: heading is %d wide", w, width(h))
+		}
+	}
+}
+
+// A long name is cut only when the list has no room for it.
+func TestSessionColumnsFit(t *testing.T) {
+	hs := newHarness(t, 200, 40)
+	long, tree := "an-account-with-a-name-of-forty-letters1", "claude/a-branch-with-quite-a-long-name-of-its-own"
+	hs.m.st.Sessions[0].Account = &long
+	hs.m.st.Sessions[0].Labels = &SessionLabels{Session: map[string]string{"worktree": tree}}
+	row := func(w int) string { return ansi.Strip(hs.m.sessionLine(&hs.m.st.Sessions[0], false, w)) }
+	if r := row(180); !strings.Contains(r, long) || !strings.Contains(r, tree) {
+		t.Fatalf("cut with room to spare: %q", r)
+	}
+	if r := row(80); !strings.Contains(r, long) {
+		t.Fatalf("the account goes before the other columns: %q", r)
+	}
+	for w := 20; w <= 200; w++ {
+		if r := row(w); width(r) != w {
+			t.Fatalf("%d: a row of %d", w, width(r))
 		}
 	}
 }
