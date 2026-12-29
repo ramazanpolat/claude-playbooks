@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -81,7 +82,8 @@ func runStatement(args []string) error {
 	var err error
 	if len(args) >= 1 && strings.ContainsAny(args[0], " \t\r\n") {
 		if len(args) > 1 {
-			return fmt.Errorf("a quoted statement is the whole command line: put %s inside the quotes", args[1])
+			// The word after it is not repeated: it may be a value.
+			return errors.New("a quoted statement is the whole command line: put every word of it inside the quotes")
 		}
 		st, err = grammar.ParseLine(args[0])
 	} else {
@@ -95,6 +97,9 @@ func runStatement(args []string) error {
 		}
 		// Plain words in quotes are a question, not a statement.
 		if f := strings.Fields(args[0]); len(args) == 1 && len(f) > 1 && !grammar.IsStatement(f[:1]) {
+			if grammar.AboutSecret(f) {
+				return err // a misspelt CREATE SECRET: a word of it may be the value
+			}
 			return fmt.Errorf("%w\nNot a statement? Ask in plain words: cpb ask %s", err, shell.QuoteArg(args[0]))
 		}
 		return err
@@ -191,6 +196,8 @@ func execStatementOnce(r *stmtRun, st *grammar.Stmt) error {
 		return dirStatement(r, st)
 	case st.Object == grammar.Env && st.Write():
 		return envStatement(r, st)
+	case st.Object == grammar.Secret:
+		return createSecretStatement(st)
 	case st.Object == grammar.Account && st.Write():
 		return accountStatement(r, st)
 	case st.Verb == grammar.Alter && st.Object == grammar.Defaults:

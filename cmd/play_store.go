@@ -416,7 +416,7 @@ func storeSecret(ref string) (err error) {
 			into, where = t.kind, st.describe(name, t)
 		}
 	}
-	fmt.Printf("%s is not stored on this machine yet. Its value will be written to %s.\n", ref, where)
+	fmt.Fprintf(stepWriter(), "%s is not stored on this machine yet. Its value will be written to %s.\n", ref, where)
 	if x.def {
 		// Before anyone types a value, the store is asked whether it can
 		// take one, with nothing that carries a value: a Keychain locked
@@ -426,7 +426,7 @@ func storeSecret(ref string) (err error) {
 		// the person is told, and the terminal's echo is off meanwhile:
 		// what is typed then is not shown, and is discarded before the
 		// first prompt rather than read as the value.
-		fmt.Println("Asking the store whether it can take a value (it may ask for its own password first). Type nothing here until you are asked.")
+		fmt.Fprintln(stepWriter(), "Asking the store whether it can take a value (it may ask for its own password first). Type nothing here until you are asked.")
 		fd := int(secretIn.Fd())
 		restoreEcho := echoOff(fd)
 		rerr := runHelper(x, nil, os.Stderr, os.Stderr, os.Environ(), "--ready", ref)
@@ -434,7 +434,7 @@ func storeSecret(ref string) (err error) {
 		flushTerminal(fd)
 		restoreEcho()
 		if perr == nil && typed > 0 {
-			fmt.Println("What was typed meanwhile was discarded, unseen.")
+			fmt.Fprintln(stepWriter(), "What was typed meanwhile was discarded, unseen.")
 		}
 		var re *exec.ExitError
 		switch {
@@ -449,7 +449,7 @@ func storeSecret(ref string) (err error) {
 	var value []byte
 	defer func() { clear(value) }()
 	for attempt := 1; ; attempt++ {
-		fmt.Print("Type the value now (it is not shown), or press Enter to stop: ")
+		fmt.Fprint(stepWriter(), "Type the value now (it is not shown), or press Enter to stop: ")
 		first, res := readHidden(secretIn, promptCancel, limit)
 		switch res {
 		case hiddenNotQuiet:
@@ -463,7 +463,7 @@ func storeSecret(ref string) (err error) {
 		}
 		why := res.why(limit)
 		if res == hiddenOK {
-			fmt.Print("Type it again to confirm, or press Enter to stop: ")
+			fmt.Fprint(stepWriter(), "Type it again to confirm, or press Enter to stop: ")
 			second, res2 := readHidden(secretIn, promptCancel, limit)
 			switch {
 			case res2 == hiddenNotQuiet:
@@ -491,7 +491,7 @@ func storeSecret(ref string) (err error) {
 		if attempt == storeAttempts {
 			return fmt.Errorf("%s was not stored after %d attempts (the last: %s); nothing was written. Store the value with your own tool, then run this again", ref, storeAttempts, why)
 		}
-		fmt.Printf("Not stored: %s. Try again (%d of %d).\n", why, attempt+1, storeAttempts)
+		fmt.Fprintf(stepWriter(), "Not stored: %s. Try again (%d of %d).\n", why, attempt+1, storeAttempts)
 	}
 	// A signal that arrives while a helper runs is caught by the guard and
 	// does not stop the helper; the step checks for it after each call, so
@@ -527,6 +527,11 @@ func storeSecret(ref string) (err error) {
 			return fmt.Errorf("%s was not stored: the store did not answer (secret helper %s: %v); nothing was written. Run this again once it can", ref, x.name, err)
 		}
 		return fmt.Errorf("%s: the store did not answer (secret helper %s: %v), and the value may be stored: run this again to see; nothing else was written", ref, x.name, err)
+	case err != nil && storedNow(x, ref) == refExists:
+		// The step runs only for a reference that was not stored, so
+		// something wrote this name since: another program, or the helper
+		// itself before it failed. Which one, nobody here can tell.
+		return fmt.Errorf("%s was not confirmed as stored (secret helper %s: %v), and an item of that name exists now, though there was none when cpb looked: another program may have stored it meanwhile. A stored value is never replaced; nothing else was written. If the item is not yours, use a new name", ref, x.name, err)
 	case err != nil:
 		return fmt.Errorf("%s could not be stored (secret helper %s: %v); nothing was written. Store the value with your own tool, then run this again", ref, x.name, err)
 	}
@@ -540,7 +545,7 @@ func storeSecret(ref string) (err error) {
 	if storeStepChecked != nil {
 		storeStepChecked()
 	}
-	fmt.Printf("Stored %s.\n", ref)
+	fmt.Fprintf(stepWriter(), "Stored %s.\n", ref)
 	return nil
 }
 
@@ -665,7 +670,7 @@ func drainInput(f *os.File, cancel <-chan struct{}) (end drainEnd, more bool, er
 		}
 		if !told && time.Since(start) >= drainMax {
 			told = true
-			fmt.Print("Input is still arriving on the terminal; cpb takes it, unseen, until it stops. Press Ctrl-C to stop now (what comes after that may be shown).\r\n")
+			fmt.Fprint(stepWriter(), "Input is still arriving on the terminal; cpb takes it, unseen, until it stops. Press Ctrl-C to stop now (what comes after that may be shown).\r\n")
 		}
 		// Look before discarding, every time: input is read and looked at
 		// where the waiting count can be read, and discarded unseen only
@@ -882,7 +887,7 @@ func readHidden(f *os.File, cancel <-chan struct{}, limit int) (value []byte, re
 	// hinted: the stalled-paste hint was shown (once per read).
 	var hinted bool
 	finish := func() ([]byte, hiddenResult) {
-		fmt.Print("\r\n")
+		fmt.Fprint(stepWriter(), "\r\n")
 		switch {
 		case escaped:
 			stop()
@@ -911,7 +916,7 @@ func readHidden(f *os.File, cancel <-chan struct{}, limit int) (value []byte, re
 	var seq []byte
 	for {
 		if isCancelled(cancel) {
-			fmt.Print("\r\n")
+			fmt.Fprint(stepWriter(), "\r\n")
 			return stop()
 		}
 		var k key
@@ -932,11 +937,11 @@ func readHidden(f *os.File, cancel <-chan struct{}, limit int) (value []byte, re
 			case k = <-keys:
 				got = true
 			case <-cancel:
-				fmt.Print("\r\n")
+				fmt.Fprint(stepWriter(), "\r\n")
 				return stop()
 			case <-stall:
 				stall, hinted = nil, true
-				fmt.Print("\r\nThe paste has not ended: the terminal did not send its end. Press Ctrl-C to stop, then try again.\r\n")
+				fmt.Fprint(stepWriter(), "\r\nThe paste has not ended: the terminal did not send its end. Press Ctrl-C to stop, then try again.\r\n")
 			}
 		}
 		if stallTimer != nil {
@@ -999,7 +1004,7 @@ func readHidden(f *os.File, cancel <-chan struct{}, limit int) (value []byte, re
 			// keeping nothing. Anything but more line ends makes it a
 			// paste of several lines.
 			if c == 3 { // ^C
-				fmt.Print("^C\r\n")
+				fmt.Fprint(stepWriter(), "^C\r\n")
 				return stop()
 			}
 			if c != '\r' && c != '\n' {
@@ -1015,11 +1020,11 @@ func readHidden(f *os.File, cancel <-chan struct{}, limit int) (value []byte, re
 			}
 			return finish()
 		case 3: // ^C
-			fmt.Print("^C\r\n")
+			fmt.Fprint(stepWriter(), "^C\r\n")
 			return stop()
 		case 4: // ^D: on an empty line it stops; inside a line it is refused
 			if len(buf) == 0 && !escaped && !control && !tooLong && !inPaste {
-				fmt.Print("\r\n")
+				fmt.Fprint(stepWriter(), "\r\n")
 				return stop()
 			}
 			control = true

@@ -186,7 +186,7 @@ func (p *parser) accountRef(c *Clause) (bool, *Error) {
 		ref = strings.TrimSuffix(ref, ",")
 	}
 	if !manifest.LooksLikeRef(ref) {
-		return true, errAt(r.Pos, "not a secret reference: use a scheme form such as 'keychain:<service>' or 'op://<vault>/<item>/<field>' (the value itself is never stored)")
+		return true, notARef(r)
 	}
 	if err := manifest.ValidateCPBRef(ref); err != nil {
 		return true, errAt(r.Pos, err.Error())

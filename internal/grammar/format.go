@@ -109,6 +109,16 @@ func (s *Stmt) headWords() []string {
 		if s.IfNotExists {
 			w = append(w, "IF", "NOT", "EXISTS")
 		}
+		if s.Object == Secret { // a reference is always written quoted
+			w = append(w, quote(s.Name))
+			if s.DryRun {
+				w = append(w, "--dry-run")
+			}
+			if s.JSON {
+				w = append(w, "--json")
+			}
+			break
+		}
 		w = append(w, quoteWord(s.Name))
 	case Alter:
 		w = append(w, string(s.Object))

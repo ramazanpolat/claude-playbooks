@@ -155,6 +155,9 @@ write      := CREATE ENV [IF NOT EXISTS] <name> [env-clause ...]
                                            see "CREATE / ALTER / DROP ACCOUNT"; an account's ADD MODEL rows
                                            show on every launch on it, and name its slots (model_picker.mode
                                            is an account key too); see "Account model rows"
+            | CREATE SECRET [IF NOT EXISTS] '<ref>' [--dry-run] [--json]
+                                           asks a person for the value at their own terminal; the value is
+                                           never part of the statement; see "CREATE SECRET"
 
 origin     := FROM <source> [BRANCH <ref>] [SUBDIR <dir>]   install from a source
             | LINK <dir>                                    develop in place

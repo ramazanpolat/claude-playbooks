@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ramazanpolat/claude-playbooks/internal/account"
+	"github.com/ramazanpolat/claude-playbooks/internal/grammar"
 	"github.com/ramazanpolat/claude-playbooks/internal/manifest"
 )
 
@@ -588,6 +589,9 @@ func secretHelperExec(st osSecretStore, args, env []string) (string, []string, [
 		sweepUnderLock(st, name)
 		value, err := st.read(name)
 		if err != nil {
+			if found, ferr := st.exists(name); ferr == nil && !found && grammar.CreatesRef(ref) {
+				return "", nil, nil, fmt.Errorf("%s: %s is not stored on this machine. %s", key, ref, storeItHint(ref))
+			}
 			return "", nil, nil, fmt.Errorf("%s: %s could not be read (%w)", key, ref, err)
 		}
 		env = append(withoutKeys(env, []string{key}), key+"="+string(value))

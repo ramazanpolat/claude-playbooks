@@ -146,6 +146,9 @@ write      := CREATE ENV [IF NOT EXISTS] <name> [env-clause ...]
                                            see "CREATE / ALTER / DROP ACCOUNT"; an account's ADD MODEL rows
                                            show on every launch on it, and name its slots (model_picker.mode
                                            is an account key too); see "Account model rows"
+            | CREATE SECRET [IF NOT EXISTS] '<ref>' [--dry-run] [--json]
+                                           asks a person for the value at their own terminal; the value is
+                                           never part of the statement; see "CREATE SECRET"
 
 origin     := FROM <source> [BRANCH <ref>] [SUBDIR <dir>]   install from a source
             | LINK <dir>                                    develop in place
@@ -639,6 +642,13 @@ reference and in the playbook, env-set and account files that hold one).
   its stdin, never an argument. Exit 0 means it is stored. A helper without
   it exits non-zero (cpb then says to store the value with your own tool and
   run again). Only the store step below calls it.
+- **Not stored, for a `cpb:` reference** (since v4.13.0): when `--check`
+  exits 4, or a launch through cpb's default helper finds no value, the
+  refusal names the command that stores it, `cpb "CREATE SECRET
+  'cpb:<name>'"`, with `--playbooks-dir` when the registry is not the default
+  one. A helper that cannot answer (exit 5) never gets that
+  advice, and neither does a file that changes the helper before the
+  reference.
 - **Time.** cpb waits at most 90 seconds for each `--check` and `--store`
   it runs; a helper that has not answered by then is stopped, and the
   statement or the step fails with nothing written.
@@ -977,6 +987,53 @@ a terminal of its own (a pseudo-terminal it started) can pass the terminal
 test. Any process of the same user can ask the operating system's store for
 the value, an agent's included. Keeping a secret from an agent that runs as
 you is a sandbox's job, not this step's.
+
+#### CREATE SECRET
+
+`CREATE SECRET [IF NOT EXISTS] '<ref>' [--dry-run] [--json]` (since v4.13.0)
+is the store step called alone: it asks for one reference's value at the
+person's terminal and stores it.
+
+```bash
+cpb "CREATE SECRET 'cpb:arena-key'"
+```
+
+- **The value is never in the statement.** There is no clause for it. A word
+  after the reference is refused, and so is a reference that is not one, has
+  a control character in it, or has a known credential's shape or a password
+  in its address (`scheme://user:password@host`). Either may be the value, so no message repeats it; the refusal says that what was typed is
+  now in the shell's history, and that a real value is to be replaced at its
+  provider.
+- **Which references.** `cpb:<name>` with cpb's default helper; with a helper
+  of your own, any reference it stores through `--store`.
+- **The helper is asked first**, with `--check`. Exit 4 (not stored) goes on to
+  ask the person. Exit 0 means the name is taken: refused, with nothing asked,
+  or, with `IF NOT EXISTS`, left as it is with exit status 0. Anything else,
+  exit 5 included, fails, with `IF NOT EXISTS` too: a store that cannot answer
+  is never taken for one that holds the secret. A name that another program
+  takes between that check and the write is not replaced, and the refusal says
+  that the item exists now.
+- **A misspelt one** (`CREAT SECRET …`) is not offered as a question for `cpb
+  ask`, which would repeat it, and a step of `cpb ask` that holds a word too
+  many is shown and recorded as `cpb CREATE SECRET …` alone.
+- **Then the store step runs**, with its rules above: both ends a terminal, no
+  agent session, `--ready` before anything is asked, two entries that agree.
+  Where it cannot run, the refusal names the reason and the command to run in
+  your own terminal. What the step does not cover holds here too: a program
+  that drives a terminal can pass the terminal test, the agent check is a
+  courtesy check, not a boundary, and any process of the same user can ask the
+  operating system's store for the value.
+- **`--dry-run`** says whether the reference is stored and where its value would
+  go. It asks nothing, so it needs no terminal.
+- **`--json`** prints `{"reference", "store", "stored"}` on standard output, never
+  a value or its length; `store` is `keychain`, `secret-service`, `file` or
+  `helper` (a helper of your own). The step then speaks on standard error, which
+  must be the terminal in standard output's place.
+- **Not in a playbook file.** `APPLY` and `cpb play` refuse a file that holds
+  one: a file names the reference it needs. `cpb ask` marks it as a step that
+  asks for a credential.
+- There is no `OR REPLACE`, `DROP SECRET` or `SHOW SECRETS`. A new value gets a new
+  name, and what used the old one is pointed at it.
 
 `FROM` also names a playbook's source in `CREATE PLAYBOOK`; the position
 disambiguates.
@@ -4975,7 +5032,8 @@ plan from Claude; 2 a usage error (no request, an unknown `CPB_ASK_LOGIN`).
 
 `cpb "<plain words>"` is read as a quoted statement; when it does not parse
 and its first word is not a statement keyword, the error adds `Not a
-statement? Ask in plain words: cpb ask '<plain words>'`.
+statement? Ask in plain words: cpb ask '<plain words>'`, unless they say
+"secret" or hold a reference: a misspelt `CREATE SECRET` may hold the value.
 
 ### `cpb auth status [name...]`
 

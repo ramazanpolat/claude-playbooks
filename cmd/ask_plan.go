@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ramazanpolat/claude-playbooks/internal/auth"
@@ -117,6 +118,16 @@ func checkAskStep(s *askStep, root string) {
 	for _, a := range args {
 		holes = append(holes, placeholderRe.FindAllString(a, -1)...)
 	}
+	if createsSecret(args) {
+		// Beside the reference a step may hold the value: one that does
+		// not parse, a hole filled in or not, is not shown or recorded.
+		if _, err := parseAskStatement(strings.Split(placeholderRe.ReplaceAllString(strings.Join(args, "\x00"), "x"), "\x00")); err != nil {
+			s.Args = []string{"CREATE", "SECRET"}
+			s.Command = askCommandLine(s.Args) + " …"
+			reject("%v", err)
+			return
+		}
+	}
 	if len(holes) > 0 {
 		s.Status, s.Reason = stepPlaceholder, "fill in "+strings.Join(holes, ", ")+" first"
 		return
@@ -186,22 +197,30 @@ func checkAskStatement(s *askStep, args []string) error {
 	if _, _, _, ok := selectArgs(args); ok {
 		return nil
 	}
-	var st *grammar.Stmt
-	var err error
-	if strings.ContainsAny(args[0], " \t\r\n") {
-		if len(args) > 1 {
-			return fmt.Errorf("a quoted statement is the whole command line")
-		}
-		st, err = grammar.ParseLine(args[0])
-	} else {
-		st, err = grammar.ParseArgs(args)
-	}
+	st, err := parseAskStatement(args)
 	if err != nil {
 		return err
 	}
-	s.writes = st.Write() || (st.Verb == grammar.Apply && !st.DryRun)
+	s.writes = (st.Write() || st.Verb == grammar.Apply) && !st.DryRun
 	s.Guards = append(s.Guards, statementGuards(st)...)
 	return nil
+}
+
+func parseAskStatement(args []string) (*grammar.Stmt, error) {
+	if strings.ContainsAny(args[0], " \t\r\n") {
+		if len(args) > 1 {
+			return nil, fmt.Errorf("a quoted statement is the whole command line")
+		}
+		return grammar.ParseLine(args[0])
+	}
+	return grammar.ParseArgs(args)
+}
+
+// createsSecret reports whether a step is a CREATE SECRET, well formed or
+// not.
+func createsSecret(args []string) bool {
+	f := strings.Fields(strings.Join(args, " "))
+	return len(f) > 1 && strings.EqualFold(f[0], "CREATE") && slices.ContainsFunc(f[1:min(len(f), 4)], func(w string) bool { return strings.EqualFold(w, "SECRET") })
 }
 
 // statementGuards is what a statement does that its reader must know: it
@@ -225,6 +244,9 @@ func statementGuards(st *grammar.Stmt) []askGuard {
 	case grammar.Create:
 		if st.Object == grammar.Env && st.OrReplace {
 			add(guardDestructive, "replaces env set %s's whole content", st.Name)
+		}
+		if st.Object == grammar.Secret && !st.DryRun {
+			add(guardCredential, "asks you for the value of %s and stores it on this machine", st.Name)
 		}
 	}
 	var branch, subdir string

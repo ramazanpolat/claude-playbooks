@@ -43,6 +43,10 @@ const (
 	// asks, newest first; SHOW ASK RECORD <id> shows one in full.
 	AskHistory Object = "ASK HISTORY"
 	AskRecord  Object = "ASK RECORD"
+	// Secret is a secret reference whose value CREATE SECRET asks a person
+	// for and hands to the secret helper; Name is the reference. The value
+	// is never part of the statement.
+	Secret Object = "SECRET"
 )
 
 // Kind names a clause. The values are the clause as written, so a test
@@ -199,7 +203,7 @@ type Stmt struct {
 	// Dir: a recipe applied TO a plain Claude Code config directory (not
 	// a playbook), set by APPLY; Name is then empty.
 	Dir    string
-	DryRun bool // APPLY <file> --dry-run
+	DryRun bool // APPLY <file> --dry-run, CREATE SECRET … --dry-run
 
 	// For: SHOW SESSIONS … FOR PLAYBOOK <name>, SHOW ASK HISTORY … FOR
 	// PLAYBOOK <name>.

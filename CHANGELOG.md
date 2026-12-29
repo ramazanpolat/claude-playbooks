@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`cpb "CREATE SECRET 'cpb:<name>'"` stores a secret.** It asks for the value
+  twice, unseen, at your own terminal, and puts it in your Keychain, keyring or
+  secret helper. Before, only `cpb play` could ask. The value is never part of
+  the statement, a stored one is never replaced, and `IF NOT EXISTS`,
+  `--dry-run` and `--json` do what they say. A statement or a launch that meets
+  a `cpb:` reference with no value names this command.
+
 ### Changed
 
 - **`cpb tui`: the session list names its columns, and shows the account in
@@ -23,6 +32,8 @@
   screen. cpb now says so right before it starts Claude Code, and, after a No,
   how to be asked again. `docs/guides/accounts.md` shows the whole setup,
   `login = 'isolated'` included.
+- "Not a secret reference" now names `'cpb:<name>'` too, and says when the word
+  still has its quote marks on it.
 
 ### Fixed
 
