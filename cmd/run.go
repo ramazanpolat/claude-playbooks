@@ -454,7 +454,7 @@ func runRunOnce(cmd *cobra.Command, args []string) error {
 		if rootPath, err = filepath.Abs(rootPath); err != nil {
 			return err
 		}
-		if err := acct.prepare(); err != nil {
+		if err := acct.prepare(claudeArgs); err != nil {
 			return err
 		}
 		_, err = runSandboxed(sandboxTarget{
@@ -567,7 +567,7 @@ func runRunOnce(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("'claude' command not found. Install Claude Code first: https://claude.ai/download")
 	}
-	if err := acct.prepare(); err != nil {
+	if err := acct.prepare(claudeArgs); err != nil {
 		return err
 	}
 	launchEnv, syncErr := auth.PrepareLaunchEnvFor(configDir, layers, acct.noLoginAccount())
@@ -615,6 +615,7 @@ func runRunOnce(cmd *cobra.Command, args []string) error {
 	if watch != nil {
 		rec.Switches = activeEpisode.switchesCopy()
 	}
+	fmt.Fprint(os.Stderr, acct.apiKeyNote(claudeArgs))
 	err = runRecorded(c, rec, watch)
 	var sw *failoverSwitch
 	if errors.As(err, &sw) && sw.undoes != nil {

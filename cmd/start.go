@@ -200,7 +200,7 @@ func runStart(cmd *cobra.Command, args []string) error {
 				return err
 			}
 		}
-		if err := acct.prepare(); err != nil {
+		if err := acct.prepare(claudeArgs); err != nil {
 			return err
 		}
 		name := startSandboxName(absPath)
@@ -279,7 +279,7 @@ func runStart(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("'claude' command not found. Install Claude Code first: https://claude.ai/download")
 	}
-	if err := acct.prepare(); err != nil {
+	if err := acct.prepare(claudeArgs); err != nil {
 		return err
 	}
 	launchEnv, syncErr := auth.PrepareLaunchEnvFor(absPath, layers, acct.noLoginAccount())
@@ -313,6 +313,7 @@ func runStart(cmd *cobra.Command, args []string) error {
 	c.Stdout = os.Stdout
 	c.Stderr = os.Stderr
 
+	fmt.Fprint(os.Stderr, acct.apiKeyNote(claudeArgs))
 	runErr := runRecorded(c, rec, nil)
 	if runErr != nil {
 		fmt.Fprint(os.Stderr, unresolvedAccountLine(acct, plan, withPlaybooksRoot(launchEnv)))

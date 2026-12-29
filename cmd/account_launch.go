@@ -184,8 +184,8 @@ func (a *accountLaunch) noLoginAccount() string {
 // write (and a sandbox mounts), so whatever is there now (a profile, a link
 // in its place) is removed, and a new directory is made without following
 // anything that appears meanwhile. It runs after every refusal, with the
-// other changes a launch makes.
-func (a *accountLaunch) prepare() error {
+// other changes a launch makes. claudeArgs are the launch's.
+func (a *accountLaunch) prepare(claudeArgs []string) error {
 	dir := filepath.Join(a.configDir, anthropicConfigDirName)
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("cannot prepare %s: %w", dir, err)
@@ -193,7 +193,37 @@ func (a *accountLaunch) prepare() error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return fmt.Errorf("cannot prepare %s: %w", dir, err)
 	}
+	// Given a Claude token, an interactive start still asks for a login
+	// method until Claude Code's onboarding is marked done.
+	if a.signsInWith(account.ClaudeToken) && !printMode(claudeArgs) {
+		if err := auth.MarkOnboarded(a.configDir); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: Claude Code may ask for a login method although account %s has a token: %v\n", a.sel.Name, err)
+		}
+	}
 	return nil
+}
+
+// signsInWith reports whether the launch's account has a credential of kind.
+func (a *accountLaunch) signsInWith(kind string) bool {
+	return a.sel.Account != nil && a.sel.Account.Auth.Kind == kind
+}
+
+// apiKeyNote is what cpb says right before an interactive start on an
+// account with an API key, "" for nothing. Claude Code asks once whether to
+// use the key and recommends No, which ends at the login. The answer is the
+// person's, so cpb only says which one runs on the account.
+func (a *accountLaunch) apiKeyNote(claudeArgs []string) string {
+	if !a.signsInWith(account.APIKey) || printMode(claudeArgs) {
+		return ""
+	}
+	switch auth.APIKeyAnswer(a.configDir) {
+	case auth.KeyNotAsked:
+		return fmt.Sprintf("cpb: account %s uses an API key. Claude Code asks once whether to use it and recommends No: choose Yes, or it asks you to log in instead.\n", a.sel.Name)
+	case auth.KeyRejected:
+		return fmt.Sprintf("cpb: Claude Code was told not to use an API key here, so it does not use account %s's. To be asked again, remove customApiKeyResponses from %s, then choose Yes.\n",
+			a.sel.Name, tildePath(filepath.Join(a.configDir, auth.StateFileName)))
+	}
+	return ""
 }
 
 // claudeArgs are the arguments a launch adds before claude's own: one

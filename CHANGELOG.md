@@ -18,6 +18,22 @@
 - `SHOW SESSIONS --json` and `SELECT … FROM SESSIONS` have a new last field,
   `worktree`: `{"path", "branch"}`, or null. cpb reads it from git's own files
   for the folders the session worked in, and runs no git.
+- **A start on an account with an API key says what to answer.** Claude Code
+  asks once whether to use the key and recommends No, which ends at the login
+  screen. cpb now says so right before it starts Claude Code, and, after a No,
+  how to be asked again. `docs/guides/accounts.md` shows the whole setup,
+  `login = 'isolated'` included.
+
+### Fixed
+
+- **Linux: a session that was killed can be resumed again.** Current Claude Code
+  (seen on 2.1.358) names the machine and its pid namespace in a session's
+  file. cpb took every such session for one of another machine: it listed it
+  after its process was gone, refused `--resume`, and offered no copy.
+- **An account with a `claude_token` starts at a terminal.** On a first start
+  Claude Code showed "Select login method" although it had the token. cpb now
+  marks its onboarding done in the playbook's `.claude.json` when the file does
+  not say. `claude -p` was not affected.
 
 ## [v4.12.0] -- 2026-12-28
 

@@ -290,6 +290,25 @@ command = '''cpb "ALTER ACCOUNT router SET opus_model = 'kimi-k3' ADD MODEL 'kim
 contains = "account-rows-ok"
 
 [[verify.commands]]
+# A first start at a terminal (v4.13.0). On an account with a Claude token
+# Claude Code's onboarding mark is set, or it would ask for a login method;
+# claude -p leaves the state alone. On an account with an API key cpb says
+# which answer to Claude Code's question runs on it, and, once the person
+# said No, how to be asked again; claude -p gets no line.
+command = '''
+P="$HOME/.claude-playbooks"; E="$HOME/fst.err"
+cpb "CREATE ACCOUNT acct-key SET provider = 'anthropic', api_key FROM 'stub:key'" >/dev/null || exit 1
+for n in fst fsp; do cpb "CREATE PLAYBOOK $n SET launcher = '', login = 'isolated' USE ACCOUNT acct-work, acct-key" >/dev/null || exit 1; done
+cpb run fsp -p hi && ! grep -qs hasCompletedOnboarding "$P/fsp/.claude.json" || { echo print-changed-state; exit 1; }
+cpb run --account acct-key fsp -p hi 2> "$E" && ! grep -q 'API key' "$E" || { echo print-got-line; exit 1; }
+cpb run --account acct-key fst 2> "$E" && grep -qF 'account acct-key uses an API key' "$E" && grep -qF 'choose Yes' "$E" || { echo key-line-missing; cat "$E"; exit 1; }
+printf '%s' '{"customApiKeyResponses":{"approved":[],"rejected":["x"]}}' > "$P/fst/.claude.json"
+cpb run --account acct-key fst 2> "$E" && grep -qF 'remove customApiKeyResponses from ~/.claude-playbooks/fst/.claude.json' "$E" || { echo repair-line-missing; cat "$E"; exit 1; }
+cpb run fst && grep -qF '"hasCompletedOnboarding": true' "$P/fst/.claude.json" && grep -qF customApiKeyResponses "$P/fst/.claude.json" || { echo onboarding-not-marked; exit 1; }
+echo first-start-ok'''
+contains = "first-start-ok"
+
+[[verify.commands]]
 # After every launch above: no resolved value (secret-<name>) was ever
 # written under the playbooks root.
 command = '! grep -rq "secret-" "$HOME/.claude-playbooks" && echo no-value-on-disk'
