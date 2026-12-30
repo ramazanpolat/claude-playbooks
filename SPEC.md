@@ -2790,7 +2790,7 @@ and what must follow it:
 
 | Shape | Starts with |
 |---|---|
-| Anthropic key | `sk-ant-api03-` and its other kinds (`admin`, `oat`, `ort`, `sid`) |
+| Anthropic key | `sk-ant-api03-` and its other kinds (`admin`, `oat`, `ort`, `sid`); any other `sk-ant-`, then a random part |
 | API key | `sk-`, `rk-`, then a random part |
 | GitHub, GitLab token | `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`; `glpat-` |
 | Slack token | `xoxb-`, `xoxp-` and the other `xox?-` kinds |

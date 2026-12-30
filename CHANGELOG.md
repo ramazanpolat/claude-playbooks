@@ -34,6 +34,9 @@
   `login = 'isolated'` included.
 - "Not a secret reference" now names `'cpb:<name>'` too, and says when the word
   still has its quote marks on it.
+- A value that begins `sk-ant-` and goes on with a random part is called an
+  Anthropic key, whatever stands between. Kinds cpb does not know by name were
+  masked and refused as before, but as "an API key (sk-...)".
 
 ### Fixed
 
