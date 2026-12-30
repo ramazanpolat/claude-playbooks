@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [v4.13.0] -- 2026-12-31
+
+v4.13.0 lets you store a secret with a statement of its own, and shows in
+`cpb tui` the whole account name and the git worktree of each session. It mends
+resuming a killed session on Linux and the first start on an account with a
+`claude_token`, and says what to answer when Claude Code asks about an API key.
+
+Nothing has to be done when you upgrade, and v4.12.0 reads everything v4.13.0
+writes.
+
 ### Added
 
 - **`cpb "CREATE SECRET 'cpb:<name>'"` stores a secret.** It asks for the value
