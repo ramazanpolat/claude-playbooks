@@ -298,7 +298,7 @@ func liveRefusal(id string, s *liveSession, d sessionDir, cwd string) error {
 	// d has none (the id was given to another playbook), the running one.
 	// A session in another pid domain (a sandbox, another host) records a
 	// folder of that machine: no copy is offered from here.
-	elsewhere := s.state == liveUnknown && s.f.PIDDomain != "" && s.f.PIDDomain != pidDomain
+	elsewhere := s.state == liveUnknown && s.f.elsewhere()
 	ways := "close that one first, or pick another with " + d.pickCommand()
 	if !elsewhere {
 		from, left := d, ""

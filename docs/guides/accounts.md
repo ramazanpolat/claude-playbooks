@@ -27,7 +27,18 @@ cpb CREATE ACCOUNT glm SET provider = 'gateway', base_url = 'http://localhost:40
 # The Anthropic API with a Console key; Bedrock through your AWS credentials.
 cpb CREATE ACCOUNT console SET provider = 'anthropic', api_key FROM 'keychain:anthropic-api'
 cpb CREATE ACCOUNT aws SET provider = 'bedrock', auth = 'cloud'
+
+# A playbook on the key: an account that uses no Claude login needs one with
+# an isolated login, so yours never goes along.
+cpb CREATE PLAYBOOK batch SET login = 'isolated' USE ACCOUNT console
 ```
+
+The first time you start a playbook on an `api_key` account, Claude Code asks
+"Do you want to use this API key?" and marks **No (recommended)**. Choose
+**Yes**: No ends at the login screen, and Claude Code remembers it for that
+playbook. To be asked again, remove `customApiKeyResponses` from the
+playbook's `.claude.json`. cpb says so before it starts Claude Code. A
+`claude -p` run is not asked.
 
 References are resolved by your secret helper at launch, never by cpb
 ([Secrets](../../SPEC.md#secrets-optional)); without one, write the value

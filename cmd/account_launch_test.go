@@ -153,13 +153,13 @@ func TestPrepareRecreatesAnthropicConfigDir(t *testing.T) {
 	cfg := t.TempDir()
 	dir := filepath.Join(cfg, anthropicConfigDirName)
 	a := &accountLaunch{configDir: cfg}
-	if err := a.prepare(); err != nil {
+	if err := a.prepare(nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "profile.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.prepare(); err != nil {
+	if err := a.prepare(nil); err != nil {
 		t.Fatal(err)
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
@@ -173,7 +173,7 @@ func TestPrepareRecreatesAnthropicConfigDir(t *testing.T) {
 	if err := os.Symlink(elsewhere, dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.prepare(); err != nil {
+	if err := a.prepare(nil); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
