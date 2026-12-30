@@ -21,6 +21,8 @@ operating system's store and hands it to `claude` only, at launch.
   without a terminal, and not when it finds an agent's session in the
   environment (a courtesy check, not a lock). It never replaces a stored
   value; store a new one under a new name.
+- **Without a recipe:** `cpb "CREATE SECRET 'cpb:service-token'"` asks for the
+  value the same way and stores it.
 - **Using it:** any statement can name it, `SET VAR SERVICE_TOKEN FROM
   'cpb:service-token'`. A reference that is not stored is refused when it is
   written, and `SHOW CREATE` prints the reference, never the value.

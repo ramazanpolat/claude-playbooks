@@ -96,6 +96,8 @@ var shapes = []struct {
 	check             func(match string) bool
 }{
 	{kind: "an Anthropic key", start: `sk-ant-`, rest: `(?:api|admin|oat|ort|sid)[0-9]{2}-[A-Za-z0-9_-]{10,}`},
+	// A kind not named above: what the next rule would catch, by its own name.
+	{kind: "an Anthropic key", start: `sk-ant-`, rest: `[A-Za-z0-9_-]{16,}`, check: random},
 	{kind: "an API key (sk-...)", start: `sk-`, rest: `[A-Za-z0-9_-]{20,}`, check: random},
 	{kind: "an API key (rk-...)", start: `rk-`, rest: `[A-Za-z0-9_-]{20,}`, check: random},
 	{kind: "a GitHub token", start: `gh[opsur]_`, rest: `[A-Za-z0-9]{20,}`},

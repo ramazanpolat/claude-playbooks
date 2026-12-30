@@ -313,3 +313,64 @@ contains = "first-start-ok"
 # written under the playbooks root.
 command = '! grep -rq "secret-" "$HOME/.claude-playbooks" && echo no-value-on-disk'
 contains = "no-value-on-disk"
+
+[[verify.commands]]
+# CREATE SECRET, on a pty, with a made-up value and the real store of a Linux
+# machine with no keyring (elsewhere a stand-in helper, so no Keychain is
+# touched), in a registry of its own, which has no secret helper. A
+# reference with no value names the statement; it asks twice and
+# stores; an account's launch then gets the value; a taken name is refused,
+# and left alone with IF NOT EXISTS; a word after the reference, off a
+# terminal and in an agent's session it is refused with nothing asked. The
+# value and that word are in no output.
+command = '''
+unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CPB_SECRET_HELPER XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS; export XDG_DATA_HOME="$HOME/secdata" CPB_PLAYBOOKS_DIR="$HOME/secbooks"; mkdir -p "$CPB_PLAYBOOKS_DIR"
+D="$HOME/sec"; F="$XDG_DATA_HOME/cpb/secrets/arena-made"; mkdir -p "$D/bin" "$D/w"; V="made-up-$$-value"; X="made-up-$$-word"; export V
+if [ "$(uname)" != Linux ]; then
+  mkdir -p "$(dirname "$F")"
+  printf '#!/bin/sh\nd="%s"; case "$1" in --check) [ -f "$d/${2#*=cpb:}" ] || exit 4;; --store) cat > "$d/${2#cpb:}";; *) k="${1%%%%=*}"; v="$(cat "$d/${1#*=cpb:}")"; shift 2; export "$k=$v"; exec "$@";; esac\n' "$(dirname "$F")" > "$D/bin/h"; chmod 755 "$D/bin/h"; export CPB_SECRET_HELPER="$D/bin/h"
+fi
+printf '#!/bin/sh\n[ "$ANTHROPIC_API_KEY" = "$V" ] && echo same > "%s/got"\nexit 0\n' "$D" > "$D/bin/claude"; chmod 755 "$D/bin/claude"
+cat > "$D/drive.py" <<'EOF'
+import os, pty, select, sys, time
+out, keys, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(cmd[0], cmd)
+seen, asked, end = b"", 0, time.time() + 60
+prompts = [b"Type the value now", b"Type it again"]
+while time.time() < end:
+    if select.select([fd], [], [], 0.5)[0]:
+        try:
+            b = os.read(fd, 4096)
+        except OSError:
+            break
+        if not b:
+            break
+        seen += b
+    if keys and asked < 2 and prompts[asked] in seen:
+        time.sleep(0.5)
+        os.write(fd, keys.encode() + b"\r")
+        asked += 1
+else:
+    os.kill(pid, 9)
+open(out, "wb").write(seen)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) if hasattr(os, "waitstatus_to_exitcode") else os.waitpid(pid, 0)[1] >> 8)
+EOF
+S="CREATE SECRET 'cpb:arena-made'"
+acct() { cpb CREATE ACCOUNT secacct SET provider = 'anthropic', api_key FROM 'cpb:arena-made'; }
+acct > "$D/0" 2>&1 && { echo unstored-taken; exit 1; }; grep -qF "cpb --playbooks-dir $CPB_PLAYBOOKS_DIR \"$S\"" "$D/0" || { echo hint-missing; cat "$D/0"; exit 1; }
+cpb "$S" < /dev/null > "$D/1" 2>&1 && { echo ran-without-a-terminal; exit 1; }; grep -q 'not on a terminal' "$D/1" || { echo no-terminal-wrong; cat "$D/1"; exit 1; }
+python3 "$D/drive.py" "$D/2" "" env CLAUDECODE=1 cpb "$S" && { echo ran-for-an-agent; exit 1; }; grep -q "inside an agent's session" "$D/2" || { echo agent-wrong; cat "$D/2"; exit 1; }
+python3 "$D/drive.py" "$D/3" "" cpb "$S $X" && { echo extra-word-taken; exit 1; }; grep -q "shell's history" "$D/3" || { echo extra-word-wrong; exit 1; }
+python3 "$D/drive.py" "$D/4" "" cpb "$S" "$X" && { echo word-outside-taken; exit 1; }
+[ -e "$F" ] && { echo stored-too-early; exit 1; }
+python3 "$D/drive.py" "$D/5" "$V" cpb "$S" || { echo not-stored; grep -v "$V" "$D/5"; exit 1; }
+[ "$(cat "$F")" = "$V" ] || { echo stored-wrong; exit 1; }
+python3 "$D/drive.py" "$D/6" "" cpb "$S" && { echo replaced; exit 1; }; grep -q 'stored already' "$D/6" || { echo taken-wrong; cat "$D/6"; exit 1; }
+cpb "CREATE SECRET IF NOT EXISTS 'cpb:arena-made' --json" < /dev/null > "$D/7" 2>&1 && tr -d ' \n' < "$D/7" | grep -q '"reference":"cpb:arena-made".*"stored":true}' || { echo if-not-exists-wrong; cat "$D/7"; exit 1; }
+acct > "$D/8" 2>&1 && cpb CREATE PLAYBOOK secpb SET login = 'isolated', launcher = '' USE ACCOUNT secacct >> "$D/8" 2>&1 || { echo account-wrong; exit 1; }
+(cd "$D/w" && PATH="$D/bin:$PATH" cpb run secpb -p hi) > "$D/9" 2>&1; [ "$(cat "$D/got" 2>/dev/null)" = same ] || { echo launch-without-the-value; exit 1; }
+grep -lF -e "$V" -e "$X" "$D"/[0-9] && { echo shown; exit 1; }
+echo create-secret-ok'''
+contains = "create-secret-ok"

@@ -30,6 +30,8 @@ func TestKey(t *testing.T) {
 func TestShape(t *testing.T) {
 	for v, kind := range map[string]string{
 		"sk-ant-api03-" + run:               "an Anthropic key",
+		"sk-ant-new-" + run:                 "an Anthropic key",
+		"sk-ant-new01-" + run:               "an Anthropic key",
 		"sk-proj-" + run:                    "an API key (sk-...)",
 		"rk-" + run:                         "an API key (rk-...)",
 		"ghp_" + run:                        "a GitHub token",

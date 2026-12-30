@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -216,7 +217,22 @@ func checkRefsWith(s helperState, clauses []grammar.Clause) error {
 		if refsPendingStore[v.Ref] {
 			continue
 		}
-		if err := runHelper(x, nil, os.Stderr, os.Stderr, env, "--check", v.Key+"="+v.Ref); err != nil {
+		// A cpb: reference that is not stored gets the command that stores
+		// it, unless this run changed the helper before this point: that
+		// change is not written yet, so the command would ask another one.
+		hint := !s.set && strings.HasPrefix(v.Ref, manifest.CPBRefPrefix) && grammar.CreatesRef(v.Ref)
+		var out io.Writer = os.Stderr
+		var said limitedBuffer
+		if hint && x.def {
+			out = &said // its "not stored" line would say the same twice
+		}
+		err := runHelper(x, nil, out, out, env, "--check", v.Key+"="+v.Ref)
+		var ee *exec.ExitError
+		if hint && errors.As(err, &ee) && ee.ExitCode() == notStoredExit {
+			return fmt.Errorf("%s: %s is not stored on this machine; nothing was written. %s", v.Key, v.Ref, storeItHint(v.Ref))
+		}
+		io.WriteString(os.Stderr, said.String())
+		if err != nil {
 			return fmt.Errorf("secret helper %s could not resolve the reference for %s (%v); nothing was written", x.name, v.Key, err)
 		}
 	}

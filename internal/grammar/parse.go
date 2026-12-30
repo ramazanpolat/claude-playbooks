@@ -516,9 +516,12 @@ func (p *parser) create(s *Stmt) *Error {
 			s.OrAlter = true
 		}
 	}
-	switch p.kw("PLAYBOOK", "ENV", "ACCOUNT") {
+	switch p.kw("PLAYBOOK", "ENV", "ACCOUNT", "SECRET") {
 	case "":
 		return p.fail("CREATE needs an object")
+	case "SECRET":
+		s.Object = Secret
+		return p.createSecret(s)
 	case "PLAYBOOK":
 		s.Object = Playbook
 	case "ENV":
@@ -1438,7 +1441,7 @@ func (p *parser) setRef(c *Clause, t Token) *Error {
 	}
 	r := p.toks[p.i]
 	if !manifest.LooksLikeRef(r.Text) {
-		return errAt(r.Pos, "not a secret reference: use a scheme form such as 'keychain:<service>' or 'op://<vault>/<item>/<field>' (the value itself is never stored)")
+		return notARef(r)
 	}
 	if err := manifest.ValidateCPBRef(r.Text); err != nil {
 		return errAt(r.Pos, err.Error())
@@ -1893,7 +1896,7 @@ func (p *parser) mcpEnv(m *MCP) *Error {
 			return err
 		}
 		if !manifest.LooksLikeRef(r.Text) {
-			return errAt(r.Pos, "not a secret reference: use a scheme form such as 'keychain:<service>'")
+			return notARef(r)
 		}
 		if err := manifest.ValidateCPBRef(r.Text); err != nil {
 			return errAt(r.Pos, err.Error())
@@ -1940,7 +1943,7 @@ func (p *parser) mcpHeader(m *MCP) *Error {
 			return err
 		}
 		if !manifest.LooksLikeRef(r.Text) {
-			return errAt(r.Pos, "not a secret reference: use a scheme form such as 'keychain:<service>'")
+			return notARef(r)
 		}
 		if err := manifest.ValidateCPBRef(r.Text); err != nil {
 			return errAt(r.Pos, err.Error())

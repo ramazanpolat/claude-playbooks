@@ -83,7 +83,7 @@ func validateRefs(refs, set map[string]string, unset []string, keyCheck func(str
 			return err
 		}
 		if !LooksLikeRef(ref) || strings.ContainsAny(ref, "\x00\n") {
-			return fmt.Errorf("%s: not a secret reference (a scheme such as keychain: or op://, then the rest)", key)
+			return fmt.Errorf("%s: not a secret reference (a scheme such as cpb:, keychain: or op://, then the rest)", key)
 		}
 		if err := ValidateCPBRef(ref); err != nil {
 			return fmt.Errorf("%s: %w", key, err)

@@ -401,7 +401,7 @@ func (au *Auth) validate() error {
 		case au.Ref == "" && au.Value == "":
 			return fmt.Errorf("%s needs a reference: %s FROM '<ref>'", au.Kind, au.Kind)
 		case au.Ref != "" && !manifest.LooksLikeRef(au.Ref):
-			return fmt.Errorf("%s: not a secret reference (a scheme form such as 'keychain:<service>')", au.Kind)
+			return fmt.Errorf("%s: not a secret reference (a scheme form such as 'cpb:<name>' or 'keychain:<service>')", au.Kind)
 		case au.Ref != "" && manifest.ValidateCPBRef(au.Ref) != nil:
 			return fmt.Errorf("%s: %v", au.Kind, manifest.ValidateCPBRef(au.Ref))
 		case au.Helper != "":

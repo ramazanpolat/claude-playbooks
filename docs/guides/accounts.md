@@ -14,6 +14,26 @@ playbook; [example 15](../../examples/15-third-party-route/) runs a gateway
 account. A provider that serves only OpenAI's API needs a translator in
 front of it: [A provider that speaks only the OpenAI API](openai-compatible-provider.md).
 
+## Store the key first
+
+An account names its key by reference and never holds it. cpb can keep the
+value for you, in your macOS Keychain or your Linux keyring (on a Linux
+machine with no keyring, in a private file, plaintext at rest):
+
+```bash
+cpb "CREATE SECRET 'cpb:console-key'"
+```
+
+It asks for the value twice, without showing it, and only in your own
+terminal. The value is never part of the command: a word after the name is
+refused. A stored value is never replaced; a new one gets a new name. Then
+name it wherever a reference goes, `api_key FROM 'cpb:console-key'`.
+`--dry-run` says where the value would go and asks nothing.
+
+If you use a secret helper of your own, cpb hands the value to that one, and
+the reference is whatever it takes (`keychain:…` in the examples below). The
+rules are in [SPEC, CREATE SECRET](../../SPEC.md#create-secret).
+
 ## Make one
 
 ```bash
@@ -25,7 +45,7 @@ cpb CREATE ACCOUNT personal SET provider = 'anthropic', claude_token FROM 'keych
 cpb CREATE ACCOUNT glm SET provider = 'gateway', base_url = 'http://localhost:4000/v1', auth_token FROM 'keychain:router-key', model = 'glm-5.3', haiku_model = 'glm-5.3-flash'
 
 # The Anthropic API with a Console key; Bedrock through your AWS credentials.
-cpb CREATE ACCOUNT console SET provider = 'anthropic', api_key FROM 'keychain:anthropic-api'
+cpb CREATE ACCOUNT console SET provider = 'anthropic', api_key FROM 'cpb:console-key'
 cpb CREATE ACCOUNT aws SET provider = 'bedrock', auth = 'cloud'
 
 # A playbook on the key: an account that uses no Claude login needs one with
@@ -40,9 +60,10 @@ playbook. To be asked again, remove `customApiKeyResponses` from the
 playbook's `.claude.json`. cpb says so before it starts Claude Code. A
 `claude -p` run is not asked.
 
-References are resolved by your secret helper at launch, never by cpb
-([Secrets](../../SPEC.md#secrets-optional)); without one, write the value
-with `AS PLAINTEXT` after the list. The credential is exactly one of:
+References are resolved at launch by your secret helper, or, with none
+configured, by cpb's own for `cpb:<name>`
+([Secrets](../../SPEC.md#secrets-optional)). To keep a value in the account
+file itself, write it with `AS PLAINTEXT` after the list. The credential is exactly one of:
 
 | key | is sent as |
 |---|---|

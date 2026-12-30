@@ -513,7 +513,7 @@ func TestExpect(t *testing.T) {
 		want []string
 	}{
 		{nil, []string{"CREATE", "ALTER", "DROP", "SHOW", "EXPLAIN", "APPLY"}},
-		{w("CREATE"), []string{"OR", "PLAYBOOK", "ENV", "ACCOUNT"}},
+		{w("CREATE"), []string{"OR", "PLAYBOOK", "ENV", "ACCOUNT", "SECRET"}},
 		{w("CREATE PLAYBOOK"), []string{"IF", "<playbook>"}},
 		{w("ALTER"), []string{"PLAYBOOK", "ENV", "DEFAULTS", "ACCOUNT"}},
 		{w("ALTER PLAYBOOK"), []string{"<playbook>"}},

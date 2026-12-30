@@ -24,6 +24,7 @@ var rootCmd = &cobra.Command{
 State is changed and read with statements:
 
   cpb CREATE | ALTER | DROP   PLAYBOOK | ENV | ACCOUNT | DEFAULTS  <name> <clause> ...
+  cpb CREATE SECRET 'cpb:<name>'   asks for the value at your terminal and stores it
   cpb SHOW [PLAYBOOKS | ENVS | ACCOUNTS | DEFAULTS | PLAYBOOK <name> | ENV <name> | ACCOUNT <name>] [--json]
   cpb SHOW CREATE { PLAYBOOK <name> | ENV <name> | ACCOUNT <name> | ALL }
   cpb EXPLAIN PLAYBOOK <name> [--json]

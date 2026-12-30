@@ -1,12 +1,14 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/ramazanpolat/claude-playbooks/internal/auth"
 	"github.com/ramazanpolat/claude-playbooks/internal/config"
@@ -109,6 +111,16 @@ func checkAskStep(s *askStep, root string) {
 		reject("an empty step")
 		return
 	}
+	if createsSecret(args) {
+		// Beside the reference a step may hold the value: one that is not
+		// the statement alone is not shown or recorded.
+		if err := checkAskSecret(args); err != nil {
+			s.Args = []string{"CREATE", "SECRET"}
+			s.Command = askCommandLine(s.Args) + " …"
+			reject("%v", err)
+			return
+		}
+	}
 	if strings.HasPrefix(args[0], "-") {
 		reject("a step starts with a cpb command or statement, not a flag")
 		return
@@ -186,22 +198,58 @@ func checkAskStatement(s *askStep, args []string) error {
 	if _, _, _, ok := selectArgs(args); ok {
 		return nil
 	}
-	var st *grammar.Stmt
-	var err error
-	if strings.ContainsAny(args[0], " \t\r\n") {
-		if len(args) > 1 {
-			return fmt.Errorf("a quoted statement is the whole command line")
-		}
-		st, err = grammar.ParseLine(args[0])
-	} else {
-		st, err = grammar.ParseArgs(args)
-	}
+	st, err := parseAskStatement(args)
 	if err != nil {
 		return err
 	}
-	s.writes = st.Write() || (st.Verb == grammar.Apply && !st.DryRun)
+	s.writes = (st.Write() || st.Verb == grammar.Apply) && !st.DryRun
 	s.Guards = append(s.Guards, statementGuards(st)...)
 	return nil
+}
+
+func parseAskStatement(args []string) (*grammar.Stmt, error) {
+	if strings.ContainsAny(args[0], " \t\r\n") {
+		if len(args) > 1 {
+			return nil, fmt.Errorf("a quoted statement is the whole command line")
+		}
+		return grammar.ParseLine(args[0])
+	}
+	return grammar.ParseArgs(args)
+}
+
+// createsSecret reports whether a step holds a CREATE SECRET, well formed or
+// not, and wherever it stands: a ';', a comment or another statement may come
+// before it. A command's own words (a prompt after run, say) are not one.
+func createsSecret(args []string) bool {
+	if askVerbs[args[0]] {
+		return false
+	}
+	create := false
+	for _, w := range strings.FieldsFunc(strings.Join(args, " "), func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(";'\"\ufeff", r) }) {
+		if create && strings.EqualFold(w, "SECRET") {
+			return true
+		}
+		create = create || strings.EqualFold(w, "CREATE")
+	}
+	return false
+}
+
+// askComment is where a comment starts in a quoted statement.
+var askComment = regexp.MustCompile(`--(\s|$)`)
+
+// checkAskSecret refuses a step that holds a CREATE SECRET and is not that
+// statement alone, a hole in it filled in or not. No message repeats a word
+// that may be the value.
+func checkAskSecret(args []string) error {
+	words := strings.Fields(strings.TrimLeft(strings.Join(args, " "), "; \t\r\n"))
+	if len(words) == 0 || !strings.EqualFold(words[0], "CREATE") {
+		return errors.New("a CREATE SECRET step is that statement alone")
+	}
+	if askComment.MatchString(strings.Join(args, " ")) {
+		return errors.New("a CREATE SECRET step has no comment")
+	}
+	_, err := parseAskStatement(strings.Split(placeholderRe.ReplaceAllString(strings.Join(args, "\x00"), "x"), "\x00"))
+	return err
 }
 
 // statementGuards is what a statement does that its reader must know: it
@@ -225,6 +273,9 @@ func statementGuards(st *grammar.Stmt) []askGuard {
 	case grammar.Create:
 		if st.Object == grammar.Env && st.OrReplace {
 			add(guardDestructive, "replaces env set %s's whole content", st.Name)
+		}
+		if st.Object == grammar.Secret && !st.DryRun {
+			add(guardCredential, "asks you for the value of %s and stores it on this machine", st.Name)
 		}
 	}
 	var branch, subdir string
