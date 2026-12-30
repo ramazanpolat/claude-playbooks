@@ -308,6 +308,19 @@ func TestAskShowsNoWordOfABadCreateSecret(t *testing.T) {
 		{"CREATE SECRET 'cpb:a' " + testValue},
 		{"CREATE", "SECRET", "cpb:<name>", testValue},
 		{"CREATE", "OR", "REPLACE", "SECRET", testValue},
+		{"; CREATE SECRET 'cpb:a' " + testValue},
+		{";", "CREATE", "SECRET", "cpb:a", testValue},
+		{";CREATE", "SECRET", "cpb:a", testValue},
+		{"-- a note\nCREATE SECRET 'cpb:a' " + testValue},
+		{"-- " + testValue + "\nCREATE SECRET 'cpb:a'"},
+		{"CREATE -- one two three\nSECRET 'cpb:a' " + testValue},
+		{"CREATE SECRET 'cpb:a' -- " + testValue},
+		{"CREATE SECRET 'cpb:a';-- " + testValue},
+		{"\ufeffCREATE SECRET 'cpb:a' " + testValue},
+		{"SHOW PLAYBOOKS;CREATE SECRET 'cpb:a' " + testValue},
+		{"--json", "CREATE", "SECRET", "cpb:a", testValue},
+		{testValue, "CREATE", "SECRET", "cpb:a"},
+		{"CREATE SECRET 'cpb:a " + testValue},
 	} {
 		p := &askPlan{Steps: []askStep{{Args: args}}}
 		checkAskPlan(p, t.TempDir())
@@ -328,6 +341,11 @@ func TestAskShowsNoWordOfABadCreateSecret(t *testing.T) {
 	}
 	if s := p.Steps[1]; s.Status != stepPlaceholder || !strings.Contains(s.Command, "cpb:<name>") {
 		t.Fatalf("a step to fill in: %+v", s)
+	}
+	for _, args := range [][]string{{"; CREATE SECRET 'cpb:a';"}, {"run", "p", "create a secret"}} {
+		if createsSecret(args) && checkAskSecret(args) != nil {
+			t.Errorf("%q is refused", args)
+		}
 	}
 }
 
