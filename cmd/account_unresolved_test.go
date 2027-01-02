@@ -137,3 +137,43 @@ func TestUnresolvedAccountReferenceLine(t *testing.T) {
 		t.Fatalf("the check did not use the launch's environment:\n%s", out)
 	}
 }
+
+// A route stated in a layer has no account to show: for an env set the line
+// names the command that shows the set, and that command works; for the
+// playbook's own block it names the block.
+func TestUnresolvedLayerRouteLine(t *testing.T) {
+	root := sandboxRoot(t, "pbs")
+	writePlaybook(t, root, "byset", &manifest.Manifest{IsolatedLogin: true})
+	writePlaybook(t, root, "byblock", &manifest.Manifest{IsolatedLogin: true})
+	helper, dir, _ := fileHelper(t)
+	stubClaude(t)
+	tok := filepath.Join(dir, "gone")
+	if err := os.WriteFile(tok, []byte("placeholder-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustStmt(t, "ALTER DEFAULTS SET secret_helper = "+helper)
+	mustStmt(t, "CREATE ENV local.route SET ANTHROPIC_BASE_URL=http://127.0.0.1:4100")
+	mustStmt(t, "ALTER ENV local.route SET ANTHROPIC_AUTH_TOKEN FROM file:gone")
+	mustStmt(t, "ALTER PLAYBOOK byset USE ENV local.route")
+	mustStmt(t, "ALTER PLAYBOOK byblock SET VAR ANTHROPIC_BASE_URL=http://127.0.0.1:4100")
+	mustStmt(t, "ALTER PLAYBOOK byblock SET VAR ANTHROPIC_AUTH_TOKEN FROM file:gone")
+	if err := os.Remove(tok); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"byset":   "may not be running (cpb SHOW ENV local.route shows where the route points)",
+		"byblock": "may not be running (a route stated in the playbook's own block (SET VAR))",
+	} {
+		var err error
+		out := captureStderr(t, func() { err = runRun(nil, []string{name, "--version"}) })
+		if err == nil {
+			t.Fatalf("%s: a launch without its token succeeded", name)
+		}
+		if last := lastLine(out); !strings.Contains(last, want) || strings.Contains(last, "SHOW ACCOUNT") {
+			t.Errorf("%s: cpb's line lacks %q:\n%s", name, want, out)
+		}
+	}
+	if out := mustStmt(t, "SHOW ENV local.route"); !strings.Contains(out, "http://127.0.0.1:4100") {
+		t.Errorf("SHOW ENV does not show the address:\n%s", out)
+	}
+}

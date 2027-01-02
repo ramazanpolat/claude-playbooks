@@ -444,6 +444,11 @@ func checkAskLaunch(s *askStep, args []string, root string) error {
 		return err
 	}
 	tokens = append(tokens, more...)
+	// Before a guard names a variable: what stands in a name's place may be
+	// a value. A launch on another host is checked by this alone.
+	if err := checkLaunchFlags(tokens); err != nil {
+		return err
+	}
 
 	// The config directory the launch binds: the playbook's (or the
 	// caller's CPB_CONFIG_DIR) for run, the directory for start.

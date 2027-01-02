@@ -326,6 +326,34 @@ func sandboxHost(sb *manifest.Sandbox, opts *sandboxOpts) string {
 	return ""
 }
 
+// yourValue stands for a value a printed command line leaves out.
+const yourValue = "<your value>"
+
+// claudeFlagName is an argument that is a flag's name and nothing else.
+var claudeFlagName = regexp.MustCompile(`^--?[A-Za-z][A-Za-z0-9-]{0,39}$`)
+
+// shownClaudeArgs is claude's arguments as a printed line shows them: the
+// flags' names, and yourValue for everything else. cpb does not know which of
+// claude's flags take a credential (--settings and --mcp-config take JSON
+// that may hold one, a prompt may hold anything), so it shows no value.
+func shownClaudeArgs(args []string) []string {
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		name, _, inline := strings.Cut(a, "=")
+		switch {
+		case a == "--":
+			out = append(out, a)
+		case !claudeFlagName.MatchString(name):
+			out = append(out, yourValue)
+		case inline:
+			out = append(out, name+"="+yourValue)
+		default:
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // forwardToSandboxHost runs this launch on host instead: the same
 // subcommand, rebuilt from what the launch parser consumed (never from
 // the raw text, so claude's own arguments are carried verbatim and
@@ -346,9 +374,14 @@ func forwardToSandboxHost(host, subcommand string, original []string, opts *sand
 	if !manifest.ValidSandboxHost(host) {
 		return fmt.Errorf("--sandbox-host %q must be an ssh destination such as user@host", host)
 	}
-	// The labels are checked here, each and together, before any of them
-	// is printed or put in the ssh arguments.
-	if err := checkLaunchLabels(tokens); err != nil {
+	// No playbook's name begins with "-" (start has refused such a path
+	// already): a mistyped flag, which may hold a value, so not quoted.
+	if strings.HasPrefix(target, "-") {
+		return fmt.Errorf("%s expects a name after the launch flags; the argument there begins with \"-\"", subcommand)
+	}
+	// The launch flags are checked here, the labels each and together,
+	// before any of them is printed or put in the ssh arguments.
+	if err := checkLaunchFlags(tokens); err != nil {
 		return err
 	}
 	for _, t := range tokens {
@@ -388,22 +421,27 @@ func forwardToSandboxHost(host, subcommand string, original []string, opts *sand
 	for _, m := range opts.mounts {
 		f = append(f, pair("--mount", m)...)
 	}
-	// shown is f as the line printed here shows it: an --env value is
-	// left out, its name kept, as in the by-hand line, since it may hold
-	// a credential. The command sent is f itself.
+	// shown is f as the line printed here shows it: names, and no value
+	// that may hold a credential. An --env value is left out, as in the
+	// by-hand line, and so is what stands after a '=' in the target and
+	// every value among claude's arguments (shownClaudeArgs). The command
+	// sent is f itself.
 	shown := append([]string(nil), f...)
 	for _, t := range tokens {
 		f = append(f, pair(t.flag, t.value)...)
 		if t.flag == "--env" {
 			k, _, _ := strings.Cut(t.value, "=")
-			shown = append(shown, "--env="+k+"=<your value>")
+			shown = append(shown, "--env="+k+"="+yourValue)
 			continue
 		}
 		shown = append(shown, pair(t.flag, t.value)...)
 	}
-	rest := append(append(append([]string(nil), wrapper...), target), claudeArgs...)
-	f = append(f, rest...)
-	shown = append(shown, rest...)
+	f = append(append(append(f, wrapper...), target), claudeArgs...)
+	shownTarget := target
+	if k, _, ok := strings.Cut(target, "="); ok {
+		shownTarget = k + "=" + yourValue
+	}
+	shown = append(append(append(shown, wrapper...), shownTarget), shownClaudeArgs(claudeArgs)...)
 	quote := func(words []string) string {
 		quoted := []string{"cpb", subcommand}
 		for _, a := range words {

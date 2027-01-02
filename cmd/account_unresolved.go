@@ -33,11 +33,25 @@ func unresolvedAccountLine(acct *accountLaunch, plan *launchPlan, env []string) 
 		a := acct.sel.Account
 		line := fmt.Sprintf("cpb: the launch ended with an error, and the secret helper cannot resolve account %s's %s (a %s reference)", acct.sel.Name, accountRefLabel(acct, key), ref[:strings.IndexByte(ref, ':')+1])
 		if u, err := url.Parse(a.BaseURL); err == nil && a.BaseURL != "" && account.IsLoopback(u.Hostname()) {
-			line += fmt.Sprintf(". Its address, %s, is on this machine: the local server behind it may not be running (cpb SHOW ACCOUNT %s shows what the account points at)", a.BaseURL, acct.sel.Name)
+			line += fmt.Sprintf(". Its address, %s, is on this machine: the local server behind it may not be running (%s)", a.BaseURL, whereRouteIsSaid(acct.sel))
 		}
 		return line + "\n"
 	}
 	return ""
+}
+
+// whereRouteIsSaid is where to look up what the launch's account points at:
+// the command that shows the account or, for a route stated in an env set,
+// the env set. A route stated in the playbook's own block or in the launch's
+// flags has no such name (its ":" is in no account's), so the layer is named.
+func whereRouteIsSaid(sel account.Selection) string {
+	if set, ok := strings.CutPrefix(sel.Name, "env:"); ok {
+		return "cpb SHOW ENV " + set + " shows where the route points"
+	}
+	if strings.Contains(sel.Name, ":") {
+		return sel.Why
+	}
+	return "cpb SHOW ACCOUNT " + sel.Name + " shows what the account points at"
 }
 
 // accountRefLabel is the account key a launch variable holds: its

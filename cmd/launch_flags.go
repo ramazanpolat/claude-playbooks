@@ -76,6 +76,25 @@ func takeLaunchFlagsWith(args []string, bools map[string]*bool) (rest []string, 
 	return args[i:], layers, nil
 }
 
+// checkLaunchFlags refuses the launch flags a local launch would refuse for
+// what they say, in the same words, and reads no file: for a launch that is
+// not evaluated here, before any of it is printed or sent. An --env-file is
+// passed over: its caller says what becomes of it.
+func checkLaunchFlags(tokens []launchToken) error {
+	for _, t := range tokens {
+		if t.flag == "--env-file" {
+			continue
+		}
+		if _, err := launchLayer(t.flag, t.value); err != nil {
+			return err
+		}
+	}
+	return checkLaunchLabels(tokens)
+}
+
+// launchLayer is one launch flag as an env layer. An error names the flag
+// and never quotes an argument that is not the name it should be: it may be
+// a value.
 func launchLayer(flag, value string) (*manifest.Env, error) {
 	switch flag {
 	case "--account":
@@ -86,8 +105,9 @@ func launchLayer(flag, value string) (*manifest.Env, error) {
 		}
 		return &manifest.Env{Accounts: []string{value}}, nil
 	case "--env-set":
-		if err := manifest.ValidateSetName(value); err != nil {
-			return nil, err
+		if manifest.ValidateSetName(value) != nil {
+			// Never echoed, as below: KEY=VALUE typed here holds a value.
+			return nil, fmt.Errorf("--env-set expects the name of an env set (letters, digits, dots, dashes, underscores); the argument is not one")
 		}
 		return &manifest.Env{Sets: []string{value}}, nil
 	case "--env":
@@ -95,6 +115,11 @@ func launchLayer(flag, value string) (*manifest.Env, error) {
 		if !ok {
 			// Never echoed: an argument with no '=' may be a value pasted alone.
 			return nil, fmt.Errorf("--env expects KEY=VALUE; the argument has no '='")
+		}
+		if manifest.ValidateEnvName(key) != nil {
+			// Not echoed either: a value that holds a '=' splits into a
+			// bogus name.
+			return nil, fmt.Errorf("--env expects KEY=VALUE; what stands before the '=' is not a variable name (letters, digits, underscores)")
 		}
 		if err := manifest.ValidateEnvKey(key); err != nil {
 			return nil, err
@@ -104,9 +129,11 @@ func launchLayer(flag, value string) (*manifest.Env, error) {
 		}
 		return &manifest.Env{Set: map[string]string{key: val}}, nil
 	case "--block":
-		if key, _, found := strings.Cut(value, "="); found {
-			// The name only: what follows '=' may be a value.
-			return nil, fmt.Errorf("--block expects a variable name, got %q followed by a value", key)
+		if strings.Contains(value, "=") {
+			return nil, fmt.Errorf("--block expects a variable name alone; the argument has a '='")
+		}
+		if manifest.ValidateEnvName(value) != nil {
+			return nil, fmt.Errorf("--block expects a variable name (letters, digits, underscores); the argument is not one")
 		}
 		if err := manifest.ValidateBlockKey(value); err != nil {
 			return nil, err

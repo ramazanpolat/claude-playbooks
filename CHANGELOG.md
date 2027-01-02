@@ -10,6 +10,16 @@
   Keychain could not be asked. It now says that the Keychain is locked and how
   to unlock it, and so does a launch that needs the value. As before, cpb asks
   for nothing and stores nothing then.
+- **A launch on a sandbox host checks its launch flags here first.** `--env`,
+  `--block`, `--env-set` and `--account` are checked as for a local launch, and
+  a wrong one is refused in the same words before anything is printed or sent.
+  `cpb ask` checks the launches it proposes the same way. A refusal says what
+  the flag expects and does not quote the argument.
+- **The `Sandbox on <host>` line shows names, not values.** Besides the value of
+  an `--env`, it leaves out what you pass to `claude`, all but the flags'
+  names. The command that runs there is unchanged.
+- **The last line of a launch whose secret cannot be resolved names a command
+  that works when the route is stated in an env set:** `cpb SHOW ENV <set>`.
 
 ## [v4.13.0] -- 2026-12-31
 
