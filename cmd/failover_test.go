@@ -51,8 +51,8 @@ const failSID = "11111111-2222-4333-8444-555555555555"
 // status idle, its own start time) and waits, at most about 20 seconds, so
 // a launch that never ends it fails the test instead of hanging it. A resumed launch whose token is listed appends one line
 // to $FAKE_OUT.log (token, working folder, arguments ended by 0x1f; the
-// line ended by 0x1e, since a prompt holds newlines), copies its own
-// launch record, and exits.
+// line ended by 0x1e, since a prompt holds newlines), waits for its own
+// launch record (at most about 5 seconds), copies it, and exits.
 const standIn = `#!/bin/sh
 tok="$CLAUDE_CODE_OAUTH_TOKEN"
 for a in "$@"; do [ "$a" = --resume ] && resumed=1; done
@@ -74,7 +74,13 @@ if [ -n "$resumed" ]; then
 fi
 if [ -n "$ok" ]; then
   { printf '%s|%s|' "$tok" "$(pwd -P)"; for a in "$@"; do printf '%s\037' "$a"; done; printf '\036'; } >> "$FAKE_OUT.log"
-  f=$(grep -l "\"pid\":$$," "$FAKE_ROOT"/.state/launches/*.json 2>/dev/null | head -1)
+  # cpb writes the record after this process starts (it holds the pid).
+  n=0; f=
+  while [ $n -lt 100 ]; do
+    f=$(grep -l "\"pid\":$$," "$FAKE_ROOT"/.state/launches/*.json 2>/dev/null | head -1)
+    [ -n "$f" ] && break
+    sleep 0.05; n=$((n+1))
+  done
   [ -n "$f" ] && cp "$f" "$FAKE_OUT.record"
   exit 0
 fi

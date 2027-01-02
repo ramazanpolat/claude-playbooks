@@ -22,6 +22,11 @@ import (
 
 const stepSID = "d9c690fc-1a83-4be9-b6aa-000000000001"
 
+// stepInputNow is when the inputs' windows reset from: one moment for the
+// whole run, since two inputs made in different seconds would otherwise hold
+// different reset times, which is a new figure to record.
+var stepInputNow = time.Now()
+
 // statusInput is a status line input shaped like Claude Code 2.1.322's.
 func statusInput(sid string, five, seven float64, cost float64) []byte {
 	return []byte(fmt.Sprintf(`{"session_id":%q,"session_name":"work","version":"2.1.322","model":{"id":"claude-opus-5-5","display_name":"Opus"},`+
@@ -29,7 +34,7 @@ func statusInput(sid string, five, seven float64, cost float64) []byte {
 		`"cost":{"total_cost_usd":%g,"total_duration_ms":10},"context_window":{"context_window_size":1000000,"total_input_tokens":34055,"used_percentage":3},`+
 		`"prompt_cache":{"requests":1,"misses":0,"hit_ratio":0.7,"last_miss_cause":null},`+
 		`"rate_limits":{"five_hour":{"used_percentage":%g,"resets_at":%d},"seven_day":{"used_percentage":%g,"resets_at":%d}}}`+"\n",
-		sid, cost, five, time.Now().Add(time.Hour).Unix(), seven, time.Now().Add(72*time.Hour).Unix()))
+		sid, cost, five, stepInputNow.Add(time.Hour).Unix(), seven, stepInputNow.Add(72*time.Hour).Unix()))
 }
 
 // stepFixture is a playbooks root with one launch record and its id.
