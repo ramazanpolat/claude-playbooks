@@ -26,7 +26,10 @@ import (
 // STUB_LOCKED=text prints the add's lines in another language (the number
 // only) with exit 0, STUB_LOCKED=english the English text without the
 // number with exit 0, and STUB_LOCKED=exit nothing, with exit 36.
-// STUB_SLOW makes the searches and show-keychain-info take 5 s.
+// STUB_SLOW makes the searches and show-keychain-info take 5 s. STUB_152
+// makes each command that needs the Keychain unlocked exit 152, as macOS
+// 12.7.6 does when it cannot run its unlock dialog; its value is the number
+// show-keychain-info returns through -i, as security prints it there.
 func stubSecurity(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -43,6 +46,7 @@ case "$1" in
     [ -f "$f" ] || exit 44
     if [ "$6" = "-w" ]; then
       [ -n "$STUB_LOCKED" ] && exit 36
+      [ -n "$STUB_152" ] && exit 152
       cat "$f"; echo
     fi
     exit 0 ;;
@@ -50,9 +54,14 @@ case "$1" in
     [ -n "$STUB_SLOW" ] && sleep 5
     if [ -n "$STUB_LOCKED" ]; then echo "security: SecKeychainCopySettings <keychain>: User interaction is not allowed." >&2; exit 36; fi
     [ -n "$STUB_INFO_EXIT" ] && exit "$STUB_INFO_EXIT"
+    [ -n "$STUB_152" ] && exit 152
     exit 0 ;;
   -i)
     read -r line
+    if [ -n "$STUB_152" ]; then
+      case "$line" in show-keychain-info*) printf 'show-keychain-info: returned %s\n' "$STUB_152" >&2 ;; esac
+      exit 152
+    fi
     printf '%s\n' "$line" >> "` + log + `.stdin"
     case "$STUB_LOCKED" in
       "") ;;
@@ -77,6 +86,7 @@ exit 2
 	t.Setenv("STUB_LOCKED", "")
 	t.Setenv("STUB_INFO_EXIT", "")
 	t.Setenv("STUB_SLOW", "")
+	t.Setenv("STUB_152", "")
 	saved := securityPath
 	securityPath = path
 	t.Cleanup(func() { securityPath = saved })
@@ -169,6 +179,47 @@ func TestKeychainLockedWithoutUIIsExit5(t *testing.T) {
 	}
 	if st.maxValue() != 1536 {
 		t.Fatalf("maxValue %d", st.maxValue())
+	}
+}
+
+// Exit 152 means "locked" only when the whole number behind it is -60008:
+// then the store step, a read and an add each say so, and that macOS could
+// not show its dialog. Any other number with that low byte keeps the plain
+// answer. The second question carries neither the value nor the name.
+func TestKeychainExit152IsLockedOnlyAs60008(t *testing.T) {
+	items, log := stubSecurity(t)
+	os.WriteFile(filepath.Join(items, "old"), []byte("v"), 0o600)
+	st, _ := osDefaultSecretStore()
+	for _, number := range []string{"-60008", "-67688"} {
+		t.Setenv("STUB_152", number)
+		_, rerr := st.read("old")
+		for what, err := range map[string]error{
+			"ready": st.readyToStore("tok"),
+			"read":  rerr,
+			"add":   st.write("tok", []byte("Value-77"), ""),
+		} {
+			if err == nil || strings.Contains(err.Error(), "Value-77") || strings.Contains(err.Error(), hex.EncodeToString([]byte("Value-77"))) {
+				t.Fatalf("%s, %s: %v", what, number, err)
+			}
+			var ue *unavailableError
+			said := errors.As(err, &ue) && strings.Contains(err.Error(), "the Keychain is locked and cannot ask for its password here (macOS could not show its unlock dialog)") &&
+				strings.Contains(err.Error(), "security unlock-keychain")
+			if said != (number == "-60008") {
+				t.Fatalf("%s, %s: %v", what, number, err)
+			}
+		}
+	}
+	for _, line := range strings.Split(readLog(t, log+".stdin"), "\n") {
+		if strings.HasPrefix(line, "show-keychain-info") && line != "show-keychain-info" {
+			t.Fatalf("the second question carries more than itself: %q", line)
+		}
+	}
+	// A presence check still asks nothing more.
+	t.Setenv("STUB_152", "")
+	t.Setenv("STUB_EXIT", "152")
+	before := readLog(t, log)
+	if ok, err := st.exists("old"); ok || err == nil || strings.Contains(strings.TrimPrefix(readLog(t, log), before), "-i") {
+		t.Fatalf("a presence check on exit 152: %v %v", ok, err)
 	}
 }
 

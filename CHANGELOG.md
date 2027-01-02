@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **macOS: a locked Keychain is called locked in a desktop session too.** When
+  macOS cannot show its unlock dialog there, `security` answers with exit 152
+  instead of the 36 of an SSH session, and `CREATE SECRET` said only that the
+  Keychain could not be asked. It now says that the Keychain is locked and how
+  to unlock it, and so does a launch that needs the value. As before, cpb asks
+  for nothing and stores nothing then.
+
 ## [v4.13.0] -- 2026-12-31
 
 v4.13.0 lets you store a secret with a statement of its own, and shows in

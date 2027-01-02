@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -51,17 +52,52 @@ const keychainNotFound = 44
 // of the first four waits on it instead.
 const keychainInteractionNotAllowed = 36
 
-// lockedExit reports whether a security run ended with
-// keychainInteractionNotAllowed.
-func lockedExit(err error) bool {
+// keychainNoAuthorization is errAuthorizationInternal, -60008, as security's
+// exit status (its low byte): in a desktop session, the Keychain is locked
+// and macOS could not run its unlock dialog. Observed on macOS 12.7.6, in a
+// Screen Sharing session, for a locked keychain: show-keychain-info exits
+// 152 at once, with no dialog, and through security -i it prints "returned
+// -60008". Other errors share that low byte (errSecInvalidSignature,
+// -67688), so the status alone does not say "locked": see lockedWhy.
+const keychainNoAuthorization = 152
+
+// exitedWith reports whether a security run ended with that exit status.
+func exitedWith(err error, code int) bool {
 	var ee *exec.ExitError
-	return errors.As(err, &ee) && ee.ExitCode() == keychainInteractionNotAllowed
+	return errors.As(err, &ee) && ee.ExitCode() == code
+}
+
+// Why a locked Keychain cannot ask for its password.
+const (
+	lockedNoWindow = "no window to show it in, as in an SSH session"
+	lockedNoDialog = "macOS could not show its unlock dialog"
+)
+
+// lockedWhy says why the Keychain is locked and cannot ask for its
+// password, when err, from a security run that needs it unlocked, means
+// that; "" when it does not. Exit 152 is asked about once more, with
+// show-keychain-info (which carries no value) through security -i, since
+// only that prints the whole number.
+func (k keychainStore) lockedWhy(err error) string {
+	switch {
+	case exitedWith(err, keychainInteractionNotAllowed):
+		return lockedNoWindow
+	case exitedWith(err, keychainNoAuthorization):
+		var errb bytes.Buffer
+		in := strings.Join(k.args("show-keychain-info"), " ") + "\n"
+		_ = k.run("", strings.NewReader(in), io.Discard, &errb, "-i")
+		if bytes.Contains(errb.Bytes(), []byte("returned -60008")) {
+			return lockedNoDialog
+		}
+	}
+	return ""
 }
 
 // keychainLocked is the answer for a Keychain locked where it cannot ask
-// for its password; stored says what became of a value, if one was given.
-func keychainLocked(stored string) error {
-	return unavailable("the Keychain is locked and cannot ask for its password here (no window to show it in, as in an SSH session)%s. Unlock it (security unlock-keychain), then run this again", stored)
+// for its password, and why it cannot; stored says what became of a value,
+// if one was given.
+func keychainLocked(why, stored string) error {
+	return unavailable("the Keychain is locked and cannot ask for its password here (%s)%s. Unlock it (security unlock-keychain), then run this again", why, stored)
 }
 
 // keychainStore is the default Keychain; keychain names another keychain
@@ -145,15 +181,16 @@ func (k keychainStore) exists(name string) (bool, error) {
 		// readyToStore asks about when a value is about to be typed.
 		return false, nil
 	}
-	if lockedExit(err) {
-		return false, keychainLocked("")
+	// A presence check asks nothing more: exit 152 is not looked into here.
+	if exitedWith(err, keychainInteractionNotAllowed) {
+		return false, keychainLocked(lockedNoWindow, "")
 	}
 	return false, fmt.Errorf("the Keychain could not be asked about cpb/%s (%v); unlock it (security unlock-keychain), or configure a helper of your own (ALTER DEFAULTS SET secret_helper = '<command>')", name, err)
 }
 
 // readyToStore asks the Keychain with show-keychain-info, which carries no
 // value: where it is locked and cannot ask for its password, it exits 36,
-// as the add would; where it can ask, it brings up the unlock dialog now
+// as the add would (or 152: lockedWhy); where it can ask, it brings up the unlock dialog now
 // (bounded by toolTimeout), before anything is typed.
 func (k keychainStore) readyToStore(string) error {
 	err := k.run("", nil, nil, nil, k.args("show-keychain-info")...)
@@ -163,8 +200,9 @@ func (k keychainStore) readyToStore(string) error {
 		return nil
 	case errors.As(err, &ue):
 		return err
-	case lockedExit(err):
-		return keychainLocked("; nothing was asked for or stored")
+	}
+	if why := k.lockedWhy(err); why != "" {
+		return keychainLocked(why, "; nothing was asked for or stored")
 	}
 	return unavailable("the Keychain could not be asked whether it can take a value (%v); nothing was asked for or stored. Unlock it (security unlock-keychain), or configure a helper of your own (ALTER DEFAULTS SET secret_helper = '<command>')", err)
 }
@@ -173,8 +211,8 @@ func (k keychainStore) read(name string) ([]byte, error) {
 	var out bytes.Buffer
 	if err := k.run(name, nil, &out, nil, k.args("find-generic-password", "-s", "cpb", "-a", name, "-w")...); err != nil {
 		clear(out.Bytes())
-		if lockedExit(err) {
-			return nil, keychainLocked("")
+		if why := k.lockedWhy(err); why != "" {
+			return nil, keychainLocked(why, "")
 		}
 		return nil, fmt.Errorf("the Keychain did not return cpb/%s (%w)", name, err)
 	}
@@ -219,17 +257,19 @@ func (k keychainStore) write(name string, value []byte, want string) error {
 	defer clear(enc)
 	var errb bytes.Buffer
 	err := k.run(name, bytes.NewReader(in), io.Discard, &errb, "-i")
-	locked := lockedExit(err)
+	why := k.lockedWhy(err)
 	for _, m := range keychainLockedMarkers {
-		locked = locked || bytes.Contains(errb.Bytes(), m)
+		if why == "" && bytes.Contains(errb.Bytes(), m) {
+			why = lockedNoWindow
+		}
 	}
 	clear(errb.Bytes())
 	var ue *unavailableError
 	switch {
 	case errors.As(err, &ue):
 		return err
-	case locked:
-		return keychainLocked("; nothing was stored")
+	case why != "":
+		return keychainLocked(why, "; nothing was stored")
 	case err != nil:
 		return fmt.Errorf("the Keychain did not take cpb/%s (security exited: %v); nothing was stored", name, err)
 	}
