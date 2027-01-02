@@ -728,7 +728,13 @@ keeps values in the operating system's store:
   it asks `security show-keychain-info`, which carries no value. There it
   exits 36 (errSecInteractionNotAllowed, -25308, as an exit status), and
   `--ready` exits 5 saying the Keychain is locked and how to unlock it
-  (`security unlock-keychain`), so the step asks for nothing. In a session
+  (`security unlock-keychain`), so the step asks for nothing. A desktop
+  session in which macOS cannot run the dialog gives exit 152 instead, at
+  once (observed on macOS 12.7.6 through Screen Sharing). Other errors share
+  that exit status, so cpb asks `show-keychain-info` once more through
+  `security -i`, which prints the whole number, and says "locked" only for
+  -60008 (errAuthorizationInternal); a read or an add that exits 152 does the
+  same, a presence check does not. In a session
   that can show the dialog, that call waits for it, up to the 60-second
   limit below, before anything is typed. Every later call that meets a
   locked Keychain says the same with exit 5: reading the value (exit 36,
