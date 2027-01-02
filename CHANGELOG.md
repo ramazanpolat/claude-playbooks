@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [v4.13.1] -- 2027-01-02
+
+v4.13.1 checks the launch flags of a launch on a sandbox host on your machine
+first, and prints names only for it. It also names a locked macOS Keychain in a
+desktop session, and a command that works for a route stated in an env set.
+
+Nothing has to be done when you upgrade, and v4.13.0 reads everything v4.13.1
+writes.
+
 ### Fixed
 
 - **macOS: a locked Keychain is called locked in a desktop session too.** When
