@@ -338,10 +338,14 @@ var claudeFlagName = regexp.MustCompile(`^--?[A-Za-z][A-Za-z0-9-]{0,39}$`)
 // that may hold one, a prompt may hold anything), so it shows no value.
 func shownClaudeArgs(args []string) []string {
 	out := make([]string, 0, len(args))
+	ended := false // a standalone "--" ends the flags: no name after it
 	for _, a := range args {
 		name, _, inline := strings.Cut(a, "=")
 		switch {
+		case ended:
+			out = append(out, yourValue)
 		case a == "--":
+			ended = true
 			out = append(out, a)
 		case !claudeFlagName.MatchString(name):
 			out = append(out, yourValue)

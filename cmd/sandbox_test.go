@@ -1257,12 +1257,12 @@ func TestSandboxHostLineShowsNoValueOfClaudesArguments(t *testing.T) {
 	var err error
 	msg := captureStderr(t, func() {
 		err = runRun(nil, []string{"--sandbox-host", "me@buildbox", "--block", "API_TOKEN", "--env-set", "prod", "ghost=made-up-value",
-			"--settings", settings, "--settings=" + settings, "--mcp-config", settings, "-p", "made-up-value", "-made-up_value", "--continue", "--", "made-up-value"})
+			"--settings", settings, "--settings=" + settings, "--mcp-config", settings, "-p", "made-up-value", "-made-up_value", "--continue", "--", "made-up-value", "--made-up-value", "--"})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "Sandbox on me@buildbox: cpb run '--sandbox' '--block=API_TOKEN' '--env-set=prod' 'ghost=<your value>' '--settings' '<your value>' '--settings=<your value>' '--mcp-config' '<your value>' '-p' '<your value>' '<your value>' '--continue' '--' '<your value>'\n"
+	want := "Sandbox on me@buildbox: cpb run '--sandbox' '--block=API_TOKEN' '--env-set=prod' 'ghost=<your value>' '--settings' '<your value>' '--settings=<your value>' '--mcp-config' '<your value>' '-p' '<your value>' '<your value>' '--continue' '--' '<your value>' '<your value>' '<your value>'\n"
 	if msg != want {
 		t.Fatalf("printed line:\n got %q\nwant %q", msg, want)
 	}
@@ -1272,7 +1272,7 @@ func TestSandboxHostLineShowsNoValueOfClaudesArguments(t *testing.T) {
 		t.Fatalf("ssh args: %q", sent)
 	}
 	inner, _ := base64.StdEncoding.DecodeString(string(m[1]))
-	if !strings.Contains(string(inner), "'ghost=made-up-value' '--settings' '"+settings+"' '--settings="+settings+"' '--mcp-config' '"+settings+"' '-p' 'made-up-value' '-made-up_value' '--continue' '--' 'made-up-value'") {
+	if !strings.Contains(string(inner), "'ghost=made-up-value' '--settings' '"+settings+"' '--settings="+settings+"' '--mcp-config' '"+settings+"' '-p' 'made-up-value' '-made-up_value' '--continue' '--' 'made-up-value' '--made-up-value' '--'") {
 		t.Fatalf("the command sent: %q", inner)
 	}
 }
