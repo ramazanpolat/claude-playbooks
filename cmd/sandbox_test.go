@@ -1001,10 +1001,10 @@ func TestRunSandboxHostForwardsOverSSH(t *testing.T) {
 	config.PlaybooksDir = root // the flag set the process-wide registry; back to the test's
 	// A value that looks like a flag stays a value on the remote side too:
 	// value flags travel inline.
-	if err := runRun(nil, []string{"--sandbox-host", "me@buildbox", "--workdir=--playbooks-dir", "--block", "--sandbox", "ghost", "-p", "hi"}); err != nil {
+	if err := runRun(nil, []string{"--sandbox-host", "me@buildbox", "--workdir=--playbooks-dir", "--mount", "--sandbox", "ghost", "-p", "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); got != remote("cpb run '--sandbox' '--workdir=--playbooks-dir' '--block=--sandbox' 'ghost' '-p' 'hi'") {
+	if got := read(); got != remote("cpb run '--sandbox' '--workdir=--playbooks-dir' '--mount=--sandbox' 'ghost' '-p' 'hi'") {
 		t.Fatalf("flag-like values: %q", got)
 	}
 	// A value that is exactly "--" keeps the registry-scan boundary the
@@ -1170,5 +1170,109 @@ func TestSandboxHostLineLeavesEnvValuesOut(t *testing.T) {
 		if !strings.Contains(string(inner), "'--env=API_TOKEN=s3cret-value' '--env=MODE=fast'") {
 			t.Fatalf("the command sent: %q", inner)
 		}
+	}
+}
+
+// A launch on a sandbox host refuses the launch flags a local launch
+// refuses, in the same words, before its line is printed or ssh runs, and no
+// argument is quoted that is not the name it should be. run and start, and a
+// host from the flag, alike. The values are made up.
+func TestSandboxHostRefusesFlagsAsALocalLaunch(t *testing.T) {
+	root := sandboxRoot(t, "pbs")
+	sshLog := stubSSH(t)
+	stubClaude(t)
+	writePlaybook(t, root, "alpha", nil)
+	writePlaybook(t, root, "away", &manifest.Manifest{IsolatedLogin: true, Sandbox: &manifest.Sandbox{Always: true, Host: "me@buildbox"}})
+	dir := t.TempDir()
+	const made = "made-up-value"
+	for _, c := range []struct {
+		flags []string
+		want  string
+	}{
+		{[]string{"--env", made}, "--env expects KEY=VALUE; the argument has no '='"},
+		{[]string{"--env=" + made}, "--env expects KEY=VALUE; the argument has no '='"},
+		{[]string{"--env", made + "=="}, "what stands before the '=' is not a variable name"},
+		{[]string{"--env", "CPB_HOME=" + made}, "CPB_HOME is cpb's own"},
+		{[]string{"--block", "API_TOKEN=" + made}, "--block expects a variable name alone"},
+		{[]string{"--block", made}, "--block expects a variable name"},
+		{[]string{"--env-set", "API_TOKEN=" + made}, "--env-set expects the name of an env set"},
+		{[]string{"--account", "API_TOKEN=" + made}, "invalid account name"},
+		{[]string{"--label", made}, "a label is key=value"},
+		// The first flag is good: nothing of the launch goes before the
+		// second is checked.
+		{[]string{"--env", "MODE=fast", "--env", made}, "the argument has no '='"},
+	} {
+		local := append(append([]string(nil), c.flags...), "alpha")
+		host := append([]string{"--sandbox-host", "me@buildbox"}, c.flags...)
+		var localErr error
+		captureStderr(t, func() { localErr = runRun(nil, local) })
+		if localErr == nil || !strings.Contains(localErr.Error(), c.want) || strings.Contains(localErr.Error(), made) {
+			t.Errorf("local %q: %v", c.flags, localErr)
+			continue
+		}
+		for what, launch := range map[string]func() error{
+			"run":                 func() error { return runRun(nil, append(host[:len(host):len(host)], "ghost")) },
+			"run, after the name": func() error { return runRun(nil, append([]string{"ghost"}, host...)) },
+			"run, manifest host":  func() error { return runRun(nil, append(c.flags[:len(c.flags):len(c.flags)], "away")) },
+			"start":               func() error { return runStart(nil, append(host[:len(host):len(host)], dir)) },
+		} {
+			var err error
+			msg := captureStderr(t, func() { err = launch() })
+			if err == nil || err.Error() != localErr.Error() {
+				t.Errorf("%s %q: %v, want %v", what, c.flags, err, localErr)
+			}
+			if msg != "" {
+				t.Errorf("%s %q printed %q", what, c.flags, msg)
+			}
+			if _, serr := os.Stat(sshLog); serr == nil {
+				t.Fatalf("%s %q: ssh ran", what, c.flags)
+			}
+		}
+	}
+}
+
+// A mistyped flag where the playbook's name goes is not sent as a name, nor
+// quoted.
+func TestSandboxHostRefusesAFlagAsTheName(t *testing.T) {
+	sandboxRoot(t, "pbs")
+	sshLog := stubSSH(t)
+	for _, arg := range []string{"--env API_TOKEN=made-up-value", "--envs=made-up-value", "-made-up-value"} {
+		var err error
+		msg := captureStderr(t, func() { err = runRun(nil, []string{"--sandbox-host", "me@buildbox", arg, "ghost"}) })
+		if err == nil || !strings.Contains(err.Error(), "expects a name after the launch flags") || strings.Contains(err.Error(), "made-up") || msg != "" {
+			t.Errorf("%q: %v %q", arg, err, msg)
+		}
+		if _, serr := os.Stat(sshLog); serr == nil {
+			t.Fatalf("%q: ssh ran", arg)
+		}
+	}
+}
+
+// The line shows the names of claude's flags and none of their values, and
+// of a target with a '=' what stands before it; ssh is handed them all.
+func TestSandboxHostLineShowsNoValueOfClaudesArguments(t *testing.T) {
+	sandboxRoot(t, "pbs")
+	sshLog := stubSSH(t)
+	settings := `{"env":{"API_TOKEN":"made-up-value"}}`
+	var err error
+	msg := captureStderr(t, func() {
+		err = runRun(nil, []string{"--sandbox-host", "me@buildbox", "--block", "API_TOKEN", "--env-set", "prod", "ghost=made-up-value",
+			"--settings", settings, "--settings=" + settings, "--mcp-config", settings, "-p", "made-up-value", "-made-up_value", "--continue", "--", "made-up-value", "--made-up-value", "--"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Sandbox on me@buildbox: cpb run '--sandbox' '--block=API_TOKEN' '--env-set=prod' 'ghost=<your value>' '--settings' '<your value>' '--settings=<your value>' '--mcp-config' '<your value>' '-p' '<your value>' '<your value>' '--continue' '--' '<your value>' '<your value>' '<your value>'\n"
+	if msg != want {
+		t.Fatalf("printed line:\n got %q\nwant %q", msg, want)
+	}
+	sent, _ := os.ReadFile(sshLog)
+	m := regexp.MustCompile(`CPB_CMD=([A-Za-z0-9+/=]+)`).FindSubmatch(sent)
+	if m == nil {
+		t.Fatalf("ssh args: %q", sent)
+	}
+	inner, _ := base64.StdEncoding.DecodeString(string(m[1]))
+	if !strings.Contains(string(inner), "'ghost=made-up-value' '--settings' '"+settings+"' '--settings="+settings+"' '--mcp-config' '"+settings+"' '-p' 'made-up-value' '-made-up_value' '--continue' '--' 'made-up-value' '--made-up-value' '--'") {
+		t.Fatalf("the command sent: %q", inner)
 	}
 }

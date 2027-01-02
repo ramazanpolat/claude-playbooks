@@ -1011,3 +1011,23 @@ func TestAskChecksClaudeArguments(t *testing.T) {
 		t.Fatalf("a settings file: guards %+v", file.Guards)
 	}
 }
+
+// A launch step whose flags a launch would refuse is rejected before a
+// guard names a variable, on another host too, and the reason quotes no
+// argument that is not a name.
+func TestAskRejectsLaunchFlagsWithoutQuotingThem(t *testing.T) {
+	root := askFixture(t)
+	mustStmt(t, "CREATE PLAYBOOK plainpb SET launcher = ''")
+	const made = "MADE_UP_TOKEN-value"
+	for _, args := range [][]string{
+		{"run", "--env", made, "plainpb"},
+		{"run", "--block", made, "plainpb"},
+		{"run", "--sandbox-host", "me@buildbox", "--env", made, "plainpb"},
+		{"run", "--sandbox-host", "me@buildbox", "--block", "API_TOKEN=" + made, "plainpb"},
+	} {
+		s := step(t, root, args...)
+		if s.Status != stepRejected || strings.Contains(s.Reason, made) || len(s.Guards) != 0 {
+			t.Errorf("%q: %+v", args, s)
+		}
+	}
+}

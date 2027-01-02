@@ -72,6 +72,12 @@ keeps the sbx login in its Keychain, which an ssh session cannot open);
 for sandboxed launches. Everything about the sandbox, its login and its keys then
 lives on that host.
 
+The launch flags are checked here first, as for a local launch: a wrong one is
+refused before anything is sent. `cpb` then prints the command it runs there
+(`Sandbox on me@buildbox: cpb run ...`) with names only: the value of an
+`--env`, and everything you pass to `claude` but the flags' names, reads
+`<your value>`.
+
 ## Secrets
 
 The key of the account a launch runs on never enters the sandbox either.
