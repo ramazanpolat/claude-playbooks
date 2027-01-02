@@ -77,15 +77,37 @@ func TestNoTerminalQueryAtStartup(t *testing.T) {
 // requires) builds an East-Asian-width table for all 65,536 BMP runes in
 // its init, 48 ms of CPU per process, which is why bubbles is held at
 // v2.1.1 (go-runewidth v0.0.24: 0.2 ms). GODEBUG=inittrace=1 reports each
-// package's init; any over 5 ms fails.
+// package's init; any over 5 ms fails. The figure is wall time, so a busy
+// machine can stretch a single run: a package is slow only if it is over the
+// limit in every one of five runs.
 func TestNoSlowPackageInit(t *testing.T) {
+	slow := slowInits(t)
+	for i := 1; i < 5 && len(slow) > 0; i++ {
+		again := slowInits(t)
+		for p := range slow {
+			if line, ok := again[p]; ok {
+				slow[p] = line
+			} else {
+				delete(slow, p)
+			}
+		}
+	}
+	for p, line := range slow {
+		t.Errorf("package %s takes over 5 ms to initialize, in five runs of five: %s", p, line)
+	}
+}
+
+// slowInits runs cpb --version once and returns the packages whose init took
+// over 5 ms, each with its trace line.
+func slowInits(t *testing.T) map[string]string {
+	t.Helper()
 	c := exec.Command(binPath, "--version")
 	c.Env = append(os.Environ(), "GODEBUG=inittrace=1")
 	out, err := c.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	seen := 0
+	seen, slow := 0, map[string]string{}
 	for _, line := range strings.Split(string(out), "\n") {
 		// init github.com/mattn/go-runewidth @1.1 ms, 48 ms clock, 58744 bytes, 61 allocs
 		f := strings.Fields(line)
@@ -98,10 +120,11 @@ func TestNoSlowPackageInit(t *testing.T) {
 			continue
 		}
 		if ms > 5 {
-			t.Errorf("package %s takes %.1f ms to initialize (limit 5 ms): %s", f[1], ms, line)
+			slow[f[1]] = line
 		}
 	}
 	if seen == 0 {
 		t.Fatalf("no inittrace lines: is GODEBUG=inittrace=1 honoured?\n%s", out)
 	}
+	return slow
 }
